@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.0.16",
-  "versionCode": 16,
-  "releaseNotes": "- Anda kini boleh melihat semula sejarah dokumen yang pernah disimpan.\n- Ciri carian dan penapisan telah ditambah untuk memudahkan anda mencari dokumen.\n- Suis kawalan privasi baharu disediakan untuk memudahkan anda menguruskan tetapan kerahsiaan.",
-  "downloadUrl": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.16/Document-Reader-v1.0.16-arm64-v8a-signed.apk",
+  "latestVersion": "1.0.19",
+  "versionCode": 19,
+  "releaseNotes": "- Memperkenalkan ciri baharu ekstrak teks daripada gambar dan fail",
+  "downloadUrl": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.19/Document-Reader-v1.0.19-arm64-v8a-signed.apk",
   "downloadUrls": {
-    "arm64-v8a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.16/Document-Reader-v1.0.16-arm64-v8a-signed.apk",
-    "armeabi-v7a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.16/Document-Reader-v1.0.16-armeabi-v7a-signed.apk"
+    "arm64-v8a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.19/Document-Reader-v1.0.19-arm64-v8a-signed.apk",
+    "armeabi-v7a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.19/Document-Reader-v1.0.19-armeabi-v7a-signed.apk"
   },
-  "updatedAt": "2026-12-21T13:26:36.949415+00:00"
+  "updatedAt": "2026-12-21T14:10:19.530979+00:00"
 }
