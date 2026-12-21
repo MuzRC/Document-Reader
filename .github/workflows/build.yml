@@ -1,1 +1,336 @@
+name: Build Document-Reader Release APK
+
+on:
+workflow_dispatch:
+push:
+branches:
+- main
+tags:
+- 'v*'
+paths-ignore:
+- '.md'
+- 'handoff.txt'
+- 'version.json'
+
+permissions:
+contents: write
+
+Force JS actions to Node.js 24 to remove deprecation warnings
+
+env:
+FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+build-release:
+name: Build, Version & Publish Release
+runs-on: ubuntu-latest
+timeout-minutes: 20
+if: >-
+github.event_name == 'workflow_dispatch' ||
+startsWith(github.ref, 'refs/tags/v') ||
+(github.event_name == 'push' &&
+github.actor != 'github-actions[bot]' &&
+!contains(github.event.head_commit.message, '[skip ci]'))
+
+steps:
+  - name: 1. Checkout Repository
+    uses: actions/checkout@v4
+    with:
+      fetch-depth: 0
+
+  - name: 2. Kira Versi & Jana Release Notes (Gemini 3.5 Flash Lite)
+    id: versioning
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    run: |
+      set -euo pipefail
+      TOTAL_COMMITS=$(git rev-list --count HEAD)
+
+      # Monotonic versioning (fixes >=100 rollover: 1.0.99 -> 1.1.0)
+      if [ "$TOTAL_COMMITS" -ge 100 ]; then
+        MINOR=$((TOTAL_COMMITS / 100))
+        PATCH=$((TOTAL_COMMITS % 100))
+        APP_VERSION="1.${MINOR}.${PATCH}"
+      else
+        APP_VERSION="1.0.${TOTAL_COMMITS}"
+      fi
+
+      echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+      echo "VERSION_CODE=$TOTAL_COMMITS" >> "$GITHUB_ENV"
+      export APP_VERSION
+      export VERSION_CODE
+
+      echo "Versi APK Dijana: v$APP_VERSION (Build Code:$TOTAL_COMMITS)"
+
+      python3 - << 'EOF'
+      import json, os, re, subprocess, urllib.request
+
+      app_ver = os.environ["APP_VERSION"]
+      api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+      out_dir = os.environ.get("RUNNER_TEMP", ".")
+
+      try:
+          last_tag = subprocess.check_output(
+              ["git", "describe", "--tags", "--match", "v*", "--abbrev=0"],
+              stderr=subprocess.DEVNULL
+          ).decode().strip()
+          raw_logs = subprocess.check_output(
+              ["git", "log", f"{last_tag}..HEAD", "--pretty=format:- %s"]
+          ).decode().strip()
+      except Exception:
+          raw_logs = subprocess.check_output(
+              ["git", "log", "-10", "--pretty=format:- %s"]
+          ).decode().strip()
+
+      if raw_logs:
+          cleaned_lines = []
+          for line in raw_logs.splitlines():
+              if re.search(r"chore:\s*(kemaskini|update)\s+version\.json", line, flags=re.IGNORECASE):
+                  continue
+              if re.search(r"Merge (branch|pull request)", line, flags=re.IGNORECASE):
+                  continue
+              cleaned = re.sub(r"\s*[(build-apk|build-patch|skip ci)]\s*", " ", line, flags=re.IGNORECASE).strip()
+              if cleaned and cleaned != "-":
+                  cleaned_lines.append(cleaned)
+          raw_logs = "\n".join(cleaned_lines)
+
+      if not raw_logs:
+          raw_logs = "- Penambahbaikan prestasi dan kestabilan aplikasi Document-Reader."
+
+      ai_summary = ""
+      if api_key:
+          try:
+              url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={api_key}"
+              prompt = (
+                  "Tukarkan log commit teknikal berikut kepada nota kemas kini aplikasi (release notes) "
+                  "dalam Bahasa Melayu yang ringkas, mesra pengguna biasa, dan mudah difahami.\n"
+                  "Syarat:\n"
+                  "- Guna bullet point (- ).\n"
+                  "- Buang istilah teknikal pengaturcaraan, nama fail, atau hash commit.\n"
+                  "- Fokus kepada apa yang pengguna dapat atau masalah yang telah dibaiki.\n"
+                  "- Terus beri senarai bullet point tanpa ayat pengenalan atau penutup.\n\n"
+                  f"Log commit:\n{raw_logs}"
+              )
+              payload = json.dumps({
+                  "contents": [{"parts": [{"text": prompt}]}],
+                  "generationConfig": {
+                      "temperature": 0.4
+                  }
+              }).encode("utf-8")
+
+              req = urllib.request.Request(
+                  url,
+                  data=payload,
+                  headers={"Content-Type": "application/json"}
+              )
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+                  ai_summary = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+              print("Berjaya menjana release notes menggunakan Gemini 3.5 Flash Lite!")
+          except Exception as e:
+              print(f"Amaran Gemini API gagal ({e}), guna log asal sebagai sandaran.")
+              ai_summary = raw_logs
+      else:
+          print("Amaran: GEMINI_API_KEY tiada, guna log asal sebagai sandaran.")
+          ai_summary = raw_logs
+
+      with open(os.path.join(out_dir, "clean_notes.txt"), "w", encoding="utf-8") as f:
+          f.write(ai_summary)
+
+      with open(os.path.join(out_dir, "release_notes.md"), "w", encoding="utf-8") as f:
+          f.write(f"### Apa Yang Baharu dalam Document-Reader v{app_ver}\n\n")
+          f.write(f"{ai_summary}\n")
+          f.write("\n---\n")
+          f.write("**Pilih fail ikut telefon:**\n")
+          f.write(f"- Telefon baharu (64-bit): `Document-Reader-v{app_ver}-arm64-v8a-signed.apk`\n")
+          f.write(f"- Telefon lama (32-bit): `Document-Reader-v{app_ver}-armeabi-v7a-signed.apk`\n")
+      EOF
+
+  - name: 3. Setup Java JDK 21
+    uses: actions/setup-java@v5
+    with:
+      distribution: 'zulu'
+      java-version: '21'
+
+  - name: 4. Sediakan Gradle 8.9
+    uses: gradle/actions/setup-gradle@v4
+    with:
+      gradle-version: '8.9'
+
+  - name: 5. Semak & Nyahkod Secret Keystore
+    id: keystore
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    run: |
+      set -euo pipefail
+      if [ -z "$KEYSTORE_BASE64" ] \vert{}\vert{} [ -z "$KEY_ALIAS" ] || [ -z "$STORE_PASSWORD" ] \vert{}\vert{} [ -z "$KEY_PASSWORD" ]; then
+        echo "::error::Satu atau lebih secret keystore (KEYSTORE_BASE64, KEY_ALIAS, STORE_PASSWORD, KEY_PASSWORD) tidak ditetapkan."
+        exit 1
+      fi
+      KS_PATH="${{ runner.temp }}/release.keystore"
+      printf '%s' "$KEYSTORE_BASE64" \vert{} tr -d '[:space:]' \vert{} base64 -d > "$KS_PATH"
+      echo "keystore_path=$KS_PATH" >> "$GITHUB_OUTPUT"
+      echo "Keystore berjaya dinyahkod."
+
+  - name: 6. Compile Release APKs (arm64-v8a & armeabi-v7a)
+    env:
+      KEYSTORE_PATH: ${{ steps.keystore.outputs.keystore_path }}
+      STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    run: |
+      set -euo pipefail
+      gradle --no-daemon --stacktrace assembleRelease \
+        -PversionCode="${VERSION_CODE}" \
+        -PversionName="${APP_VERSION}"
+
+  - name: 7. Sediakan, Sign (jika perlu) & Sahkan Kedua-dua APK Split
+    env:
+      KEYSTORE_PATH: ${{ steps.keystore.outputs.keystore_path }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    run: |
+      set -euo pipefail
+      APK_DIR="app/build/outputs/apk/release"
+
+      if [ ! -d "$APK_DIR" ]; then
+        echo "::error::Folder $APK_DIR tidak wujud."
+        exit 1
+      fi
+
+      echo "=== Fail dalam $APK_DIR ==="
+      ls -lh "$APK_DIR"
+
+      BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+      echo "Build-Tools Digunakan: $BUILD_TOOLS"
+
+      OUT_DIR="${{ runner.temp }}/dist"
+      rm -rf "$OUT_DIR"
+      mkdir -p "$OUT_DIR"
+
+      process_abi() {
+        local ABI="$1"
+        local SRC_APK
+        SRC_APK=$(find "$APK_DIR" -maxdepth 1 -type f -name "*${ABI}*.apk" -not -name "*-signed.apk" | head -n 1)
+        if [ -z "$SRC_APK" ]; then
+          echo "::error::APK split untuk ${ABI} tidak ditemui dalam$APK_DIR."
+          exit 1
+        fi
+
+        local FINAL_NAME="Document-Reader-v${APP_VERSION}-${ABI}-signed.apk"
+        local FINAL_PATH="$OUT_DIR/$FINAL_NAME"
+
+        if "$BUILD_TOOLS/apksigner" verify "$SRC_APK" >/dev/null 2>&1; then
+          echo "APK ${ABI} sudah ditandatangani oleh Gradle:$SRC_APK"
+          cp "$SRC_APK" "$FINAL_PATH"
+        else
+          echo "APK ${ABI} belum ditandatangani, menjalankan zipalign & apksigner..."
+          local ALIGNED_APK="${{ runner.temp }}/aligned-${ABI}.apk"
+          "$BUILD_TOOLS/zipalign" -v -p 4 "$SRC_APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE_PATH" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass pass:"$STORE_PASSWORD" \
+            --key-pass pass:"$KEY_PASSWORD" \
+            --out "$FINAL_PATH" \
+            "$ALIGNED_APK"
+          rm -f "$ALIGNED_APK"
+        fi
+
+        "$BUILD_TOOLS/apksigner" verify --verbose "$FINAL_PATH"
+        echo "FINAL_${ABI}_NAME=$FINAL_NAME"
+      }
+
+      process_abi "arm64-v8a"
+      process_abi "armeabi-v7a"
+
+      echo "=== Saiz Akhir Kedua-dua APK ==="
+      ls -lh "$OUT_DIR"/*.apk
+
+      echo "SIGNED_ARM64_NAME=Document-Reader-v${APP_VERSION}-arm64-v8a-signed.apk" >> "$GITHUB_ENV"
+      echo "SIGNED_ARM64_PATH=$OUT_DIR/Document-Reader-v${APP_VERSION}-arm64-v8a-signed.apk" >> "$GITHUB_ENV"
+      echo "SIGNED_ARMV7_NAME=Document-Reader-v${APP_VERSION}-armeabi-v7a-signed.apk" >> "$GITHUB_ENV"
+      echo "SIGNED_ARMV7_PATH=$OUT_DIR/Document-Reader-v${APP_VERSION}-armeabi-v7a-signed.apk" >> "$GITHUB_ENV"
+
+  - name: 8. Cipta GitHub Release (arm64-v8a & armeabi-v7a)
+    uses: softprops/action-gh-release@v2
+    with:
+      tag_name: "v${{ env.APP_VERSION }}"
+      name: "Document-Reader Release v${{ env.APP_VERSION }}"
+      body_path: ${{ runner.temp }}/release_notes.md
+      files: |
+        ${{ env.SIGNED_ARM64_PATH }}${{ env.SIGNED_ARMV7_PATH }}
+      make_latest: true
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  - name: 9. Kemaskini version.json di GitHub
+    if: github.ref == 'refs/heads/main'
+    env:
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_REF_NAME: ${{ github.ref_name }}
+    run: |
+      set -euo pipefail
+      python3 - << 'EOF'
+      import datetime, json, os
+
+      app_ver = os.environ["APP_VERSION"]
+      ver_code = int(os.environ["VERSION_CODE"])
+      repo = os.environ["GITHUB_REPOSITORY"]
+      arm64_name = os.environ["SIGNED_ARM64_NAME"]
+      armv7_name = os.environ["SIGNED_ARMV7_NAME"]
+      temp_dir = os.environ.get("RUNNER_TEMP", ".")
+
+      notes_path = os.path.join(temp_dir, "clean_notes.txt")
+      if os.path.exists(notes_path):
+          with open(notes_path, "r", encoding="utf-8") as f:
+              clean_notes = f.read().strip()
+      else:
+          clean_notes = f"Kemaskini baharu Document-Reader v{app_ver}"
+
+      arm64_url = f"https://github.com/{repo}/releases/download/v{app_ver}/{arm64_name}"
+      armv7_url = f"https://github.com/{repo}/releases/download/v{app_ver}/{armv7_name}"
+
+      payload = {
+          "latestVersion": app_ver,
+          "versionCode": ver_code,
+          "releaseNotes": clean_notes,
+          "downloadUrl": arm64_url,
+          "downloadUrls": {
+              "arm64-v8a": arm64_url,
+              "armeabi-v7a": armv7_url
+          },
+          "updatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat()
+      }
+      with open("version.json", "w", encoding="utf-8") as f:
+          json.dump(payload, f, indent=2, ensure_ascii=False)
+          f.write("\n")
+      EOF
+
+      git config user.name "github-actions[bot]"
+      git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      git add version.json
+      if ! git diff --staged --quiet; then
+        git commit -m "chore: kemaskini version.json ke v${APP_VERSION} (build${VERSION_CODE}) [skip ci]"
+        TARGET_BRANCH="${GITHUB_REF_NAME:-main}"
+        git pull --rebase origin "${TARGET_BRANCH}"
+        git push origin "HEAD:${TARGET_BRANCH}"
+      else
+        echo "version.json tidak berubah, langkau commit."
+      fi
+
+  - name: 10. Simpan Salinan Sandaran ke Artifacts
+    uses: actions/upload-artifact@v4
+    with:
+      name: Document-Reader-v${{ env.APP_VERSION }}-APKs
+      path: |
+        ${{ env.SIGNED_ARM64_PATH }}${{ env.SIGNED_ARMV7_PATH }}
+      retention-days: 7
+
+  - name: 11. Bersihkan Keystore
+    if: always()
+    run: rm -f "${{ runner.temp }}/release.keystore" "${{ runner.temp }}/aligned-arm64-v8a.apk" "${{ runner.temp }}/aligned-armeabi-v7a.apk"
 
