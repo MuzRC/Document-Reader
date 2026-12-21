@@ -1,6 +1,7 @@
 package com.muzrc.documentreader.ui.screens
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,12 +15,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -68,12 +69,14 @@ fun PreviewCropScreen(
     layoutMode: LayoutOrderMode,
     isProcessing: Boolean,
     processingProgressText: String,
+    canUseAiExtraction: Boolean,
     onLayoutModeChange: (LayoutOrderMode) -> Unit,
     onUpdatePage: (Int, PendingScanPage) -> Unit,
     onRemovePage: (Int) -> Unit,
     onAddFromGallery: () -> Unit,
     onAddFromCamera: () -> Unit,
     onRunOcr: () -> Unit,
+    onRunAiExtraction: () -> Unit,
     onCancel: () -> Unit
 ) {
     var selectedIndex by remember(pages.size) {
@@ -89,7 +92,7 @@ fun PreviewCropScreen(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (currentPage == null) {
             Box(
@@ -259,7 +262,7 @@ fun PreviewCropScreen(
         }
 
         // Pilihan Susunan Bounding Box sebelum OCR
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = "Susunan Teks (Bounding Box):",
                 style = MaterialTheme.typography.labelLarge,
@@ -293,7 +296,28 @@ fun PreviewCropScreen(
             }
         }
 
-        // Bar tindakan bawah
+        // Fasa 5b: Pilihan Opt-In Ekstrak Teks Guna AI (Atas Risiko Sendiri)
+        if (canUseAiExtraction) {
+            OutlinedButton(
+                onClick = onRunAiExtraction,
+                enabled = !isProcessing,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.tertiary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_ai),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text("Ekstrak Teks Guna AI (Atas Risiko Sendiri)")
+            }
+        }
+
+        // Bar tindakan bawah (OCR Offline kekal tindakan utama)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -301,14 +325,14 @@ fun PreviewCropScreen(
             OutlinedButton(
                 onClick = onCancel,
                 enabled = !isProcessing,
-                modifier = Modifier.weight(0.38f)
+                modifier = Modifier.weight(0.36f)
             ) {
                 Text("Batal")
             }
             Button(
                 onClick = onRunOcr,
                 enabled = !isProcessing,
-                modifier = Modifier.weight(0.62f)
+                modifier = Modifier.weight(0.64f)
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_ocr),
@@ -316,7 +340,7 @@ fun PreviewCropScreen(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.size(8.dp))
-                Text(if (pages.size > 1) "Jalankan OCR (${pages.size} Hal.)" else "Jalankan OCR")
+                Text(if (pages.size > 1) "OCR Offline (${pages.size} Hal.)" else "Jalankan OCR Offline")
             }
         }
     }
@@ -439,7 +463,6 @@ private fun CropInteractiveImage(
             val cropBottom = imageRect.top + cropRegion.bottom * imageRect.height
 
             val maskColor = Color.Black.copy(alpha = 0.45f)
-            // Lapisan gelap di luar kawasan crop
             drawRect(
                 color = maskColor,
                 topLeft = Offset(imageRect.left, imageRect.top),
@@ -461,7 +484,6 @@ private fun CropInteractiveImage(
                 size = Size((imageRect.right - cropRight).coerceAtLeast(0f), (cropBottom - cropTop).coerceAtLeast(0f))
             )
 
-            // Bingkai crop
             drawRect(
                 color = accentColor,
                 topLeft = Offset(cropLeft, cropTop),
@@ -469,7 +491,6 @@ private fun CropInteractiveImage(
                 style = Stroke(width = borderStrokePx)
             )
 
-            // 4 bucu pemegang
             val corners = listOf(
                 Offset(cropLeft, cropTop),
                 Offset(cropRight, cropTop),

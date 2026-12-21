@@ -16,6 +16,7 @@ class ByokSecureStorage(context: Context) {
 
     fun loadConfig(): ByokConfig {
         val enabled = prefs.getBoolean(KEY_ENABLED, false)
+        val aiImageExtract = prefs.getBoolean(KEY_AI_IMAGE_EXTRACTION, false)
         val providerName = prefs.getString(KEY_PROVIDER, AiProviderType.GEMINI.name)
         val provider = providerName?.let { runCatching { AiProviderType.valueOf(it) }.getOrNull() }
             ?: AiProviderType.GEMINI
@@ -39,7 +40,8 @@ class ByokSecureStorage(context: Context) {
             provider = provider,
             apiKey = plainKey,
             baseUrl = baseUrl,
-            modelName = modelName
+            modelName = modelName,
+            enableAiImageExtraction = aiImageExtract
         )
     }
 
@@ -53,6 +55,7 @@ class ByokSecureStorage(context: Context) {
 
         prefs.edit()
             .putBoolean(KEY_ENABLED, config.isEnabled)
+            .putBoolean(KEY_AI_IMAGE_EXTRACTION, config.enableAiImageExtraction)
             .putString(KEY_PROVIDER, config.provider.name)
             .putString(KEY_BASE_URL, config.baseUrl.trim())
             .putString(KEY_MODEL_NAME, config.modelName.trim())
@@ -70,6 +73,7 @@ class ByokSecureStorage(context: Context) {
         // Nama ini SEPADAN dengan <exclude domain="sharedpref" path="secure_byok_prefs.xml" />
         const val SECURE_PREFS_NAME = "secure_byok_prefs"
         private const val KEY_ENABLED = "byok_enabled"
+        private const val KEY_AI_IMAGE_EXTRACTION = "byok_ai_image_extraction_enabled"
         private const val KEY_PROVIDER = "byok_provider"
         private const val KEY_BASE_URL = "byok_base_url"
         private const val KEY_MODEL_NAME = "byok_model_name"

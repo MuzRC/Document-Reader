@@ -1,6 +1,6 @@
 # HANDOFF: Document-Reader (Android OCR, PDF Hibrid & BYOK AI)
 
-## 0. Struktur Fail Repositori (Dikemaskini: Fasa 5a)
+## 0. Struktur Fail Repositori (Dikemaskini: Fasa 5a Fix + Fasa 5b)
 ```
 Document-Reader/
 ├── .github/
@@ -20,6 +20,8 @@ Document-Reader/
             ├── java/com/muzrc/documentreader/
             │   ├── MainActivity.kt
             │   ├── ai/
+            │   │   ├── AiVisionExtractor.kt
+            │   │   ├── AiVisionImagePreparer.kt
             │   │   ├── ByokAiClient.kt
             │   │   ├── ByokModels.kt
             │   │   ├── ByokSecureStorage.kt
@@ -48,6 +50,7 @@ Document-Reader/
             │       ├── DocumentReaderApp.kt
             │       ├── components/
             │       │   ├── AiSummaryBottomSheet.kt
+            │       │   ├── AiVisionExtractBottomSheet.kt
             │       │   └── LowConfidenceBottomSheet.kt
             │       ├── navigation/
             │       │   └── Screen.kt
@@ -118,7 +121,7 @@ Document-Reader/
 - **Package / Application ID:** `com.muzrc.documentreader`
 - **Stack UI:** Kotlin + Jetpack Compose + Material 3 (`minSdk = 23`, `compileSdk = 35`, `targetSdk = 35`)
 - **Sasaran Platform:** Android (Split ABI: `arm64-v8a` & `armeabi-v7a`, tanpa universal APK)
-- **Hala Tuju Produk:** Teras imbasan OCR dan pembaca PDF berjalan 100% *on-device* (*offline*), ditambah pilihan **BYOK (*Bring Your Own Key*)** secara *opt-in* untuk ringkasan teks AI (Fasa 5a) dan ekstrak teks gambar AI *atas risiko sendiri* (Fasa 5b).
+- **Hala Tuju Produk:** Teras imbasan OCR dan pembaca PDF berjalan 100% *on-device* (*offline*), ditambah pilihan **BYOK (*Bring Your Own Key*)** secara *opt-in* untuk ringkasan teks AI (Fasa 5a) dan ekstrak teks gambar/PDF AI *atas risiko sendiri* (Fasa 5b).
 
 ## 2. Konfigurasi CI/CD & GitHub Secrets
 Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5 Repository Secrets:
@@ -149,14 +152,16 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
    - Fallback automatik ke **`PdfRenderer` -> ML Kit v2 bundled** bagi halaman imbasan, dengan pilihan julat halaman, bar kemajuan, dan butang **Batal**.
 3. **Storan Sejarah & Privasi (Fasa 4):**
    - Pangkalan data tempatan **Room** (`2.6.1`), carian kata kunci, cip tapis (`Semua`, `Imbasan`, `Galeri`, `PDF`), suis *Jangan Simpan Sejarah*, suis *Auto-Padam Gambar Sementara*, dan pembersih cache/sejarah.
-4. **BYOK AI Opt-In (Dipecah kepada Fasa 5a & 5b — Tanpa Claude):**
+4. **BYOK AI Opt-In (Fasa 5a & 5b — Tanpa Claude):**
    - **Fasa 5a (Asas BYOK + Ringkasan Teks AI):**
      - Kebenaran `INTERNET` & `ACCESS_NETWORK_STATE` dibuka secara opt-in (`AndroidManifest.xml`), dengan `network_security_config.xml` membenarkan HTTP tempatan bagi Ollama LAN manakala `ByokUrlValidator` menyekat HTTP bukan LAN.
      - Penyedia yang disokong: **Google Gemini API** & **format serasi OpenAI** (OpenAI, **Ollama** di LAN rumah, dsb.) — ruangan `Base URL`, `Nama Model`, praset pantas, dan butang `Uji Sambungan`. **Claude tidak disokong / dibuang daripada skop.**
      - Kunci API disulitkan dengan **Android Keystore (`AES/GCM/NoPadding`, 256-bit)** dalam `secure_byok_prefs.xml` (dikecualikan daripada Android Auto Backup).
-     - **Ringkasan Teks AI (`AiSummaryBottomSheet` + `ByokAiClient`):** Hantar teks *inline* sahaja (tiada *Files API* / *Context Caching*), kotak pratonton & sunting, butang **Tapis Pantas** (`SensitiveDataRedactor`: IC, telefon, emel, akaun -> `[DISOROK]`), *chunking* automatik (`6000` aksara/bahagian), cip gaya (`Ringkas 5 poin`, `Terperinci`, `Tarikh / Tindakan Penting`), amaran *Free vs Paid Tier*, dan mesej ralat Bahasa Melayu yang jelas.
-   - **Fasa 5b (Ekstrak Teks Guna AI — *Atas Risiko Sendiri*, Dirancang):**
-     - Suis opt-in berasingan (mati secara lalai), amaran ambar jelas, buang metadata EXIF & kecilkan gambar (~1280–1600 px) sebelum hantar *inline*, pilihan `Ekstrak Sahaja` vs `Ekstrak & Ringkas`, dan wajib julat halaman untuk PDF.
+     - **Ringkasan Teks AI (`AiSummaryBottomSheet` + `ByokAiClient`):** Hantar teks *inline* sahaja, kotak pratonton & sunting, butang **Tapis Pantas** (`SensitiveDataRedactor`), *chunking* automatik, cip gaya (`Ringkas 5 poin`, `Terperinci`, `Tarikh / Tindakan Penting`), amaran *Free vs Paid Tier*, dan mesej ralat BM jelas.
+   - **Fasa 5b (Ekstrak Teks Guna AI — *Atas Risiko Sendiri*):**
+     - Suis opt-in berasingan (`enableAiImageExtraction`, mati secara lalai) dalam `SettingsScreen` & `ByokSecureStorage`.
+     - Pra-proses imej (`AiVisionImagePreparer`): buang 100% metadata EXIF (pengekodan semula JPEG bersih daripada `Bitmap`) dan kecilkan sisi terpanjang kepada `<= 1440 px` sebelum hantar *inline* (Base64 `inlineData` untuk Gemini; `data:image/jpeg;base64,...` untuk serasi OpenAI / Ollama Vision).
+     - Orkestrator `AiVisionExtractor` + `AiVisionExtractBottomSheet`: amaran ambar jelas, pilihan **`Ekstrak Sahaja`** vs **`Ekstrak & Ringkas`**, sokongan **Batal**, dan wajib julat halaman terkawal (`1–10` halaman setiap sesi) untuk PDF.
 5. **Antaramuka & Kod Warna Privasi:**
    - Bahasa Melayu ringkas dan jelas. Tema: `Sistem / Terang / Gelap / Kertas Suam`.
    - **Kod warna dinamik:** Hijau/Teal (Offline Tempatan), Biru (LAN Ollama), Ambar/Oren (Awan BYOK & tanda `< 0.70`).
@@ -169,13 +174,12 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 - [x] **Fasa 2 — Skrin Pembaca & Penyunting + Semakan BM** *(Selesai)*
 - [x] **Fasa 3 — Pembaca PDF Hibrid (Offline)** *(Selesai)*
 - [x] **Fasa 4 — Storan Sejarah (Room), Carian & Kawalan Privasi** *(Selesai)*
-- [x] **Fasa 5a — Asas BYOK Selamat (Keystore AES-GCM), Tetapan Penyedia & Ringkasan Teks AI** *(Siap dalam pakej zip Fasa 5a; menunggu push & pengesahan build GitHub Actions)*
-  - Dibuka kebenaran `INTERNET` & `ACCESS_NETWORK_STATE` secara opt-in dalam `AndroidManifest.xml` serta ditambah `res/xml/network_security_config.xml` untuk sokongan Ollama LAN (sambungan awan bukan LAN tetap dipaksa HTTPS di `ByokUrlValidator`).
-  - Diwujudkan pakej `ai/` tanpa kebergantungan pihak ketiga tambahan: `ByokModels.kt` (Gemini & Serasi OpenAI/Ollama LAN — tanpa Claude), `KeystoreCrypto.kt` (Android Keystore AES-256-GCM), `ByokSecureStorage.kt` (`secure_byok_prefs.xml`), `SensitiveDataRedactor.kt` (*Tapis Pantas* IC/telefon/emel/akaun -> `[DISOROK]`), dan `ByokAiClient.kt` (penghantaran *inline* sahaja, *chunking* automatik, ujian sambungan, mesej ralat BM).
-  - Diwujudkan `ui/components/AiSummaryBottomSheet.kt` (pratonton & sunting teks, *Tapis Pantas*, 3 cip gaya ringkasan, amaran *Free vs Paid Tier*, bar kemajuan & butang Batal).
-  - Dikemaskini `SettingsScreen.kt` (kad tetapan AI & BYOK penuh, praset pantas, kunci tersulit, butang `Uji Sambungan`), `OcrResultScreen.kt` (sub-tab `Ringkasan` disambung terus ke BYOK & simpan hasil ke Room DB), `DocumentReaderApp.kt` (cip kod warna privasi dinamik `Offline` / `LAN Ollama` / `Awan BYOK`), dan `proguard-rules.pro`.
-- [ ] **Fasa 5b — Ekstrak Teks Gambar & PDF Guna AI (*Atas Risiko Sendiri*)** *(Dirancang)*
-  - Suis opt-in berasingan (mati secara lalai), amaran ambar risiko privasi, pra-proses imej (buang EXIF & kecilkan ~1280–1600 px) sebelum hantar *inline* ke model visi Gemini / serasi OpenAI / Ollama, pilihan `Ekstrak Sahaja` vs `Ekstrak & Ringkas`, dan wajib julat halaman bagi PDF.
+- [x] **Fasa 5a — Asas BYOK Selamat (Keystore AES-GCM), Tetapan Penyedia & Ringkasan Teks AI** *(Selesai; pembaikan `ColumnScope` pada `SettingsCard` dalam `SettingsScreen.kt` dicantumkan bersama Fasa 5b)*
+- [x] **Fasa 5b — Ekstrak Teks Gambar & PDF Guna AI (*Atas Risiko Sendiri*)** *(Siap dalam pakej zip gabungan Fasa 5a-fix + 5b; menunggu push & pengesahan build GitHub Actions)*
+  - Dibaiki ralat kompilasi Fasa 5a dalam `SettingsScreen.kt` (`SettingsCard` kini guna `ColumnScope.() -> Unit` untuk menyokong `Modifier.align(Alignment.End)`).
+  - Ditambah suis opt-in berasingan `enableAiImageExtraction` (mati secara lalai) berserta amaran ambar dalam `ByokModels.kt`, `ByokSecureStorage.kt`, dan `SettingsScreen.kt`.
+  - Diwujudkan `AiVisionImagePreparer.kt` (buang metadata EXIF & kecilkan gambar kepada `<= 1440 px`), `AiVisionExtractor.kt` (ekstrak halaman gambar & julat PDF `1–10` halaman), `AiVisionExtractBottomSheet.kt` (amaran ambar, pilihan `Ekstrak Sahaja` vs `Ekstrak & Ringkas`, kemajuan & butang Batal), serta sambungan *inline vision* Gemini & serasi OpenAI / Ollama dalam `ByokAiClient.kt`.
+  - Dikemaskini `PreviewCropScreen.kt`, `PdfImportScreen.kt`, dan `DocumentReaderApp.kt` untuk menyambungkan butang opt-in ambar ke aliran Pembaca & Room DB sambil mengekalkan OCR/PDF Offline sebagai tindakan utama.
 - [ ] **Fasa 6 — Pemantapan, Semak Kemas Kini & Pilihan** *(Dirancang)*
   - Semak kemas kini manual melalui `version.json`, semak keserasian *16 KB memory page size*, *(pilihan)* ringkasan ekstraktif *offline* BM (*stopwords* & *stemming*).
 

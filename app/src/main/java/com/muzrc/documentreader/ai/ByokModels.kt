@@ -56,12 +56,38 @@ enum class SummaryStyle(
     )
 }
 
+/**
+ * Pilihan mod Ekstrak Teks Guna AI (Fasa 5b — Atas Risiko Sendiri).
+ */
+enum class AiExtractionMode(
+    val label: String,
+    val description: String
+) {
+    EXTRACT_ONLY(
+        label = "Ekstrak Sahaja",
+        description = "Baca dan salin teks penuh daripada gambar tanpa menjana ringkasan."
+    ),
+    EXTRACT_AND_SUMMARIZE(
+        label = "Ekstrak & Ringkas",
+        description = "Ekstrak teks penuh daripada gambar dan terus jana ringkasan Bahasa Melayu."
+    )
+}
+
+data class PreparedVisionImage(
+    val jpegBase64: String,
+    val width: Int,
+    val height: Int,
+    val byteSize: Int,
+    val previewFilePath: String
+)
+
 data class ByokConfig(
     val isEnabled: Boolean = false,
     val provider: AiProviderType = AiProviderType.GEMINI,
     val apiKey: String = "",
     val baseUrl: String = AiProviderType.GEMINI.defaultBaseUrl,
-    val modelName: String = AiProviderType.GEMINI.defaultModel
+    val modelName: String = AiProviderType.GEMINI.defaultModel,
+    val enableAiImageExtraction: Boolean = false
 ) {
     val isLanEndpoint: Boolean
         get() = provider == AiProviderType.OPENAI_COMPATIBLE && ByokUrlValidator.isLanOrLocalUrl(baseUrl)
@@ -82,6 +108,9 @@ data class ByokConfig(
             if (baseUrl.isBlank() || modelName.isBlank()) return false
             return if (isLanEndpoint) true else apiKey.isNotBlank()
         }
+
+    val isAiExtractionReady: Boolean
+        get() = isReadyForRequests && enableAiImageExtraction
 }
 
 data class ByokTestResult(

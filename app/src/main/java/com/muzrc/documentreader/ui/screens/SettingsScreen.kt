@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -86,6 +87,7 @@ fun SettingsScreen(
     var draftApiKey by remember(byokConfig) { mutableStateOf(byokConfig.apiKey) }
     var draftBaseUrl by remember(byokConfig) { mutableStateOf(byokConfig.baseUrl) }
     var draftModel by remember(byokConfig) { mutableStateOf(byokConfig.modelName) }
+    var draftAiImageExtract by remember(byokConfig) { mutableStateOf(byokConfig.enableAiImageExtraction) }
     var showApiKey by remember { mutableStateOf(false) }
     var isTestingConnection by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<ByokTestResult?>(null) }
@@ -95,7 +97,8 @@ fun SettingsScreen(
         provider = draftProvider,
         apiKey = draftApiKey.trim(),
         baseUrl = draftBaseUrl.trim(),
-        modelName = draftModel.trim()
+        modelName = draftModel.trim(),
+        enableAiImageExtraction = draftAiImageExtract
     )
 
     LazyColumn(
@@ -176,7 +179,7 @@ fun SettingsScreen(
             }
         }
 
-        // Fasa 5a: Kad Tetapan AI & BYOK Penuh (Gemini & Serasi OpenAI / Ollama LAN — Tanpa Claude)
+        // Fasa 5a & 5b: Kad Tetapan AI & BYOK Penuh (Gemini & Serasi OpenAI / Ollama LAN — Tanpa Claude)
         item {
             val accent = when (draftConfig.connectionScope) {
                 ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.secondary
@@ -292,10 +295,10 @@ fun SettingsScreen(
                             SuggestionChip(
                                 onClick = {
                                     draftBaseUrl = "http://192.168.1.100:11434/v1"
-                                    draftModel = "llama3.2"
+                                    draftModel = "llama3.2-vision"
                                     testResult = null
                                 },
-                                label = { Text("Ollama LAN") }
+                                label = { Text("Ollama LAN Vision") }
                             )
                             SuggestionChip(
                                 onClick = {
@@ -472,11 +475,33 @@ fun SettingsScreen(
                         }
                     }
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-                    SettingRowItem(
-                        label = "Ekstrak Teks Gambar/PDF Guna AI (Fasa 5b)",
-                        value = "Mati secara lalai (atas risiko sendiri). Akan ditambah pada Fasa 5b dengan buang EXIF & kecilkan imej."
+                    // Fasa 5b: Suis Opt-In Berasingan — Ekstrak Teks Guna AI (Atas Risiko Sendiri)
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                    SettingSwitchRow(
+                        label = "Ekstrak Teks Gambar & PDF Guna AI",
+                        description = "Atas risiko sendiri (mati secara lalai). Munculkan butang ekstrak AI pada skrin Pratonton Gambar dan Pembaca PDF.",
+                        checked = draftAiImageExtract,
+                        onCheckedChange = { enabled ->
+                            draftAiImageExtract = enabled
+                            onSaveByokConfig(draftConfig.copy(enableAiImageExtraction = enabled))
+                        }
                     )
+
+                    if (draftAiImageExtract) {
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Amaran Risiko Sendiri: Apabila anda memilih Ekstrak Guna AI, gambar dokumen akan dibuang metadata EXIF, dikecilkan (~1440 px), dan dihantar secara inline ke model pilihan anda. PDF dihadkan maksimum 10 halaman setiap sesi.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -676,7 +701,7 @@ private fun SettingsCard(
     title: String,
     @DrawableRes iconRes: Int,
     accentColor: Color,
-    content: @Composable () -> Unit
+    content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),

@@ -20,16 +20,17 @@ import javax.net.ssl.SSLException
 
 /**
  * Pelanggan HTTP ringan untuk BYOK AI (Google Gemini API & format serasi OpenAI / Ollama LAN).
- * - Hantar teks secara INLINE sahaja (tiada Files API & tiada Context Caching).
- * - Menyokong chunking automatik untuk dokumen panjang.
+ * - Hantar teks & gambar secara INLINE sahaja (tiada Files API & tiada Context Caching).
+ * - Menyokong chunking automatik untuk ringkasan dokumen panjang (Fasa 5a).
+ * - Menyokong ekstrak teks gambar inline untuk model visi (Fasa 5b).
  * - Memetakan semua ralat rangkaian/HTTP kepada mesej Bahasa Melayu yang jelas.
  */
 object ByokAiClient {
 
     private const val MAX_CHUNK_CHARS = 6000
     private const val CONNECT_TIMEOUT_MS = 15_000
-    private const val CLOUD_READ_TIMEOUT_MS = 45_000
-    private const val LAN_READ_TIMEOUT_MS = 90_000
+    private const val CLOUD_READ_TIMEOUT_MS = 60_000
+    private const val LAN_READ_TIMEOUT_MS = 120_000
 
     fun splitIntoChunks(text: String, maxChunkChars: Int = MAX_CHUNK_CHARS): List<String> {
         val cleaned = text.trim()
@@ -125,7 +126,6 @@ object ByokAiClient {
             ).trim()
         }
 
-        // Dokumen panjang: ringkaskan setiap bahagian (chunk) secara berasingan, kemudian gabungkan
         val partialSummaries = mutableListOf<String>()
         chunks.forEachIndexed { idx, chunk ->
             currentCoroutineContext().ensureActive()
@@ -155,6 +155,52 @@ object ByokAiClient {
             userPrompt = mergePrompt,
             maxTokens = 1200
         ).trim()
+    }
+
+    /**
+     * Fasa 5b: Ekstrak teks daripada satu gambar JPEG (Base64 inline, bebas EXIF)
+     * menggunakan Google Gemini Vision atau format serasi OpenAI / Ollama Vision.
+     */
+    suspend fun extractTextFromImageInline(
+        config: ByokConfig,
+        jpegBase64: String,
+        pageLabel: String
+    ): String = withContext(Dispatchers.IO) {
+        validateConfigForCall(config, requireEnabledFlag = true)
+        if (!config.enableAiImageExtraction) {
+            throw ByokException(
+                "Suis Ekstrak Teks Guna AI masih dimatikan. Aktifkannya secara opt-in di tab Tetapan terlebih dahulu."
+            )
+        }
+        if (jpegBase64.isBlank()) {
+            throw ByokException("Data gambar untuk $pageLabel kosong.")
+        }
+
+        val systemPrompt =
+            "Anda ialah enjin transkripsi dokumen (OCR) yang sangat tepat. " +
+                "Ekstrak semua teks yang kelihatan dalam gambar dengan setia tanpa menambah ayat pengenalan, ulasan, atau penutup."
+        val userPrompt =
+            "Transkripsikan semua teks daripada gambar dokumen ini ($pageLabel). " +
+                "Kekalkan susunan perenggan, jadual, nombor, nilai RM, dan tarikh seperti asal. " +
+                "Jangan tambah blok kod markdown atau ayat pembuka seperti 'Berikut adalah teks'. " +
+                "Jika tiada teks kelihatan, pulangkan teks kosong."
+
+        when (config.provider) {
+            AiProviderType.GEMINI -> callGeminiVisionInline(
+                config = config,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                jpegBase64 = jpegBase64,
+                maxTokens = 2048
+            )
+            AiProviderType.OPENAI_COMPATIBLE -> callOpenAiVisionInline(
+                config = config,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                jpegBase64 = jpegBase64,
+                maxTokens = 2048
+            )
+        }
     }
 
     private fun validateConfigForCall(config: ByokConfig, requireEnabledFlag: Boolean) {
@@ -192,6 +238,38 @@ object ByokAiClient {
         userPrompt: String,
         maxTokens: Int
     ): String {
+        val parts = JSONArray().put(JSONObject().put("text", userPrompt))
+        return sendGeminiParts(config, systemPrompt, parts, maxTokens)
+    }
+
+    private fun callGeminiVisionInline(
+        config: ByokConfig,
+        systemPrompt: String,
+        userPrompt: String,
+        jpegBase64: String,
+        maxTokens: Int
+    ): String {
+        val parts = JSONArray().apply {
+            put(JSONObject().put("text", userPrompt))
+            put(
+                JSONObject().put(
+                    "inlineData",
+                    JSONObject().apply {
+                        put("mimeType", "image/jpeg")
+                        put("data", jpegBase64)
+                    }
+                )
+            )
+        }
+        return sendGeminiParts(config, systemPrompt, parts, maxTokens)
+    }
+
+    private fun sendGeminiParts(
+        config: ByokConfig,
+        systemPrompt: String,
+        userParts: JSONArray,
+        maxTokens: Int
+    ): String {
         val base = config.baseUrl.trim().trimEnd('/')
         val cleanModel = config.modelName.trim().removePrefix("models/")
         val encodedModel = URLEncoder.encode(cleanModel, "UTF-8")
@@ -208,16 +286,13 @@ object ByokAiClient {
             put(
                 "contents",
                 JSONArray().put(
-                    JSONObject().put(
-                        "parts",
-                        JSONArray().put(JSONObject().put("text", userPrompt))
-                    )
+                    JSONObject().put("parts", userParts)
                 )
             )
             put(
                 "generationConfig",
                 JSONObject().apply {
-                    put("temperature", 0.3)
+                    put("temperature", 0.2)
                     put("maxOutputTokens", maxTokens)
                 }
             )
@@ -233,6 +308,10 @@ object ByokAiClient {
             isLan = false
         )
 
+        return parseGeminiTextResponse(responseBody)
+    }
+
+    private fun parseGeminiTextResponse(responseBody: String): String {
         val root = runCatching { JSONObject(responseBody) }.getOrElse {
             throw ByokException("Respons Gemini API bukan format JSON yang sah.")
         }
@@ -243,7 +322,7 @@ object ByokAiClient {
             if (blockReason.isNotBlank()) {
                 throw ByokException("Permintaan disekat oleh penapis keselamatan model ($blockReason).")
             }
-            throw ByokException("Model Gemini tidak mengembalikan sebarang teks ringkasan.")
+            throw ByokException("Model Gemini tidak mengembalikan sebarang teks.")
         }
 
         val parts = candidates.getJSONObject(0)
@@ -259,17 +338,50 @@ object ByokAiClient {
                 out.append(textPart)
             }
         }
-        val finalResult = out.toString().trim()
-        if (finalResult.isEmpty()) {
-            throw ByokException("Jawapan Gemini kosong.")
-        }
-        return finalResult
+        return out.toString().trim()
     }
 
     private fun callOpenAiCompatibleInline(
         config: ByokConfig,
         systemPrompt: String,
         userPrompt: String,
+        maxTokens: Int
+    ): String {
+        val messages = JSONArray().apply {
+            put(JSONObject().put("role", "system").put("content", systemPrompt))
+            put(JSONObject().put("role", "user").put("content", userPrompt))
+        }
+        return sendOpenAiMessages(config, messages, maxTokens)
+    }
+
+    private fun callOpenAiVisionInline(
+        config: ByokConfig,
+        systemPrompt: String,
+        userPrompt: String,
+        jpegBase64: String,
+        maxTokens: Int
+    ): String {
+        val userContent = JSONArray().apply {
+            put(JSONObject().put("type", "text").put("text", userPrompt))
+            put(
+                JSONObject()
+                    .put("type", "image_url")
+                    .put(
+                        "image_url",
+                        JSONObject().put("url", "data:image/jpeg;base64,$jpegBase64")
+                    )
+            )
+        }
+        val messages = JSONArray().apply {
+            put(JSONObject().put("role", "system").put("content", systemPrompt))
+            put(JSONObject().put("role", "user").put("content", userContent))
+        }
+        return sendOpenAiMessages(config, messages, maxTokens)
+    }
+
+    private fun sendOpenAiMessages(
+        config: ByokConfig,
+        messages: JSONArray,
         maxTokens: Int
     ): String {
         val base = config.baseUrl.trim().trimEnd('/')
@@ -279,14 +391,10 @@ object ByokAiClient {
             else -> "$base/v1/chat/completions"
         }
 
-        val messages = JSONArray().apply {
-            put(JSONObject().put("role", "system").put("content", systemPrompt))
-            put(JSONObject().put("role", "user").put("content", userPrompt))
-        }
         val payload = JSONObject().apply {
             put("model", config.modelName.trim())
             put("messages", messages)
-            put("temperature", 0.3)
+            put("temperature", 0.2)
             put("max_tokens", maxTokens)
             put("stream", false)
         }
@@ -317,7 +425,7 @@ object ByokAiClient {
             ?: throw ByokException("Format jawapan pelayan tidak mengandungi medan mesej.")
 
         val contentAny = messageObj.opt("content")
-        val text = when (contentAny) {
+        return when (contentAny) {
             is String -> contentAny.trim()
             is JSONArray -> {
                 buildString {
@@ -332,11 +440,6 @@ object ByokAiClient {
             }
             else -> ""
         }
-
-        if (text.isEmpty()) {
-            throw ByokException("Jawapan model kosong.")
-        }
-        return text
     }
 
     private fun postJson(
@@ -384,7 +487,11 @@ object ByokAiClient {
         val detail = extractProviderErrorMessage(rawBody)
         val suffix = if (detail.isNotBlank()) " ($detail)" else ""
         val message = when (code) {
-            400 -> "Permintaan tidak diterima pelayan (HTTP 400). Semak nama model atau format Base URL.$suffix"
+            400 -> if (isLan) {
+                "Permintaan ditolak pelayan LAN (HTTP 400). Pastikan model Ollama menyokong visi gambar (contoh llama3.2-vision atau llava).$suffix"
+            } else {
+                "Permintaan tidak diterima pelayan (HTTP 400). Semak nama model (pastikan sokong visi untuk gambar) atau format Base URL.$suffix"
+            }
             401, 403 -> "Akses ditolak (HTTP $code). Kunci API tidak sah, tamat tempoh, atau tiada kebenaran untuk model ini.$suffix"
             404 -> "Model atau laluan API tidak ditemui (HTTP 404). Semak semula Base URL dan Nama Model.$suffix"
             429 -> "Had kadar atau kuota API dicapai (HTTP 429). Tunggu seketika atau semak baki kuota/pelan akaun anda.$suffix"

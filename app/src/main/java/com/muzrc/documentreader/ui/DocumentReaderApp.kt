@@ -48,6 +48,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.muzrc.documentreader.R
+import com.muzrc.documentreader.ai.AiVisionExtractor
 import com.muzrc.documentreader.ai.ByokConnectionScope
 import com.muzrc.documentreader.ai.ByokSecureStorage
 import com.muzrc.documentreader.data.local.DocumentEntity
@@ -65,6 +66,7 @@ import com.muzrc.documentreader.pdf.HybridPdfProcessor
 import com.muzrc.documentreader.pdf.PdfInspectionInfo
 import com.muzrc.documentreader.pdf.PdfPageProgress
 import com.muzrc.documentreader.pdf.PdfProcessingMode
+import com.muzrc.documentreader.ui.components.AiVisionExtractBottomSheet
 import com.muzrc.documentreader.ui.navigation.Screen
 import com.muzrc.documentreader.ui.screens.DocumentsScreen
 import com.muzrc.documentreader.ui.screens.HomeScreen
@@ -82,6 +84,19 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private sealed interface AiVisionTarget {
+    data class PendingImages(
+        val pages: List<PendingScanPage>,
+        val sourceLabel: String
+    ) : AiVisionTarget
+
+    data class PdfRange(
+        val inspection: PdfInspectionInfo,
+        val startPage: Int,
+        val endPage: Int
+    ) : AiVisionTarget
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,7 +125,7 @@ fun DocumentReaderApp(
     val recentDocuments by repository.observeRecent(limit = 5).collectAsState(initial = emptyList())
     val savedDocumentCount by repository.observeCount().collectAsState(initial = 0)
 
-    // Keutamaan Privasi, Bacaan & BYOK (Fasa 5a)
+    // Keutamaan Privasi, Bacaan & BYOK (Fasa 5a & 5b)
     var defaultLayoutMode by remember { mutableStateOf(privacyPrefs.getDefaultLayoutMode()) }
     var activeLayoutMode by remember { mutableStateOf(defaultLayoutMode) }
     var dontSaveHistory by remember { mutableStateOf(privacyPrefs.isDontSaveHistoryEnabled()) }
@@ -132,6 +147,9 @@ fun DocumentReaderApp(
     var isPdfProcessing by remember { mutableStateOf(false) }
     var pdfProgress by remember { mutableStateOf<PdfPageProgress?>(null) }
     var pdfProcessingJob by remember { mutableStateOf<Job?>(null) }
+
+    // Keadaan Ekstrak Teks Guna AI (Fasa 5b)
+    var aiVisionTarget by remember { mutableStateOf<AiVisionTarget?>(null) }
 
     // Cache sesi dalam memori bagi mengekalkan bounding box (<0.70) sepanjang sesi berjalan
     val liveSessionsById = remember { mutableStateMapOf<String, OcrSessionResult>() }
@@ -858,6 +876,7 @@ fun DocumentReaderApp(
                     layoutMode = activeLayoutMode,
                     isProcessing = isOcrRunning,
                     processingProgressText = ocrProgressText,
+                    canUseAiExtraction = byokConfig.isAiExtractionReady,
                     onLayoutModeChange = { activeLayoutMode = it },
                     onUpdatePage = { index, updated ->
                         if (index in pendingPages.indices) {
@@ -876,6 +895,14 @@ fun DocumentReaderApp(
                     onAddFromGallery = { launchGalleryPicker(true) },
                     onAddFromCamera = { launchFallbackCamera(true) },
                     onRunOcr = runOcrOnPendingPages,
+                    onRunAiExtraction = {
+                        if (pendingPages.isNotEmpty()) {
+                            aiVisionTarget = AiVisionTarget.PendingImages(
+                                pages = pendingPages.toList(),
+                                sourceLabel = pendingSourceLabel
+                            )
+                        }
+                    },
                     onCancel = {
                         val paths = pendingPages.map { it.imagePath }
                         pendingPages.clear()
@@ -895,10 +922,21 @@ fun DocumentReaderApp(
                     isProcessing = isPdfProcessing,
                     progress = pdfProgress,
                     layoutMode = activeLayoutMode,
+                    canUseAiExtraction = byokConfig.isAiExtractionReady,
                     onLayoutModeChange = { activeLayoutMode = it },
                     onUnlockPassword = unlockProtectedPdf,
                     onPickAnotherPdf = launchPdfPicker,
                     onStartProcessing = startHybridPdfProcessing,
+                    onStartAiExtraction = { startPage, endPage ->
+                        val info = pdfInspection
+                        if (info != null) {
+                            aiVisionTarget = AiVisionTarget.PdfRange(
+                                inspection = info,
+                                startPage = startPage,
+                                endPage = endPage
+                            )
+                        }
+                    },
                     onCancelProcessing = cancelPdfProcessing,
                     onClose = {
                         clearCurrentPdfInspection()
@@ -977,5 +1015,68 @@ fun DocumentReaderApp(
                 )
             }
         }
+    }
+
+    // Fasa 5b: Bottom Sheet Pengesahan & Ekstrak Teks Guna AI (Atas Risiko Sendiri)
+    val currentVisionTarget = aiVisionTarget
+    if (currentVisionTarget != null) {
+        val targetLabel = when (currentVisionTarget) {
+            is AiVisionTarget.PendingImages -> "${currentVisionTarget.pages.size} halaman gambar"
+            is AiVisionTarget.PdfRange -> {
+                val count = currentVisionTarget.endPage - currentVisionTarget.startPage + 1
+                "PDF Hal. ${currentVisionTarget.startPage}–${currentVisionTarget.endPage} ($count halaman)"
+            }
+        }
+
+        AiVisionExtractBottomSheet(
+            targetSummaryLabel = targetLabel,
+            byokConfig = byokConfig,
+            onExecuteExtraction = { mode, summaryStyle, onProgress ->
+                when (currentVisionTarget) {
+                    is AiVisionTarget.PendingImages -> AiVisionExtractor.extractFromPendingPages(
+                        context = context,
+                        pages = currentVisionTarget.pages,
+                        sourceLabel = currentVisionTarget.sourceLabel,
+                        config = byokConfig,
+                        mode = mode,
+                        summaryStyle = summaryStyle,
+                        layoutMode = activeLayoutMode,
+                        onProgress = onProgress
+                    )
+                    is AiVisionTarget.PdfRange -> AiVisionExtractor.extractFromPdfRange(
+                        context = context,
+                        inspection = currentVisionTarget.inspection,
+                        startPage = currentVisionTarget.startPage,
+                        endPage = currentVisionTarget.endPage,
+                        config = byokConfig,
+                        mode = mode,
+                        summaryStyle = summaryStyle,
+                        layoutMode = activeLayoutMode,
+                        onProgress = onProgress
+                    )
+                }
+            },
+            onExtractionCompleted = { session ->
+                val completedTarget = currentVisionTarget
+                aiVisionTarget = null
+                when (completedTarget) {
+                    is AiVisionTarget.PendingImages -> {
+                        val retained = session.cachedImagePaths.toSet()
+                        val stalePendingPaths = completedTarget.pages
+                            .map { it.imagePath }
+                            .filter { it !in retained }
+                        pendingPages.clear()
+                        scope.launch {
+                            ImageCacheManager.deleteFiles(stalePendingPaths)
+                        }
+                    }
+                    is AiVisionTarget.PdfRange -> {
+                        clearCurrentPdfInspection()
+                    }
+                }
+                finalizeAndOpenSession(session)
+            },
+            onDismiss = { aiVisionTarget = null }
+        )
     }
 }

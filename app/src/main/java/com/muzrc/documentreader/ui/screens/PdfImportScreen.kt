@@ -1,6 +1,7 @@
 package com.muzrc.documentreader.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muzrc.documentreader.R
+import com.muzrc.documentreader.ai.AiVisionExtractor
 import com.muzrc.documentreader.ocr.ImageCacheManager
 import com.muzrc.documentreader.ocr.LayoutOrderMode
 import com.muzrc.documentreader.pdf.PdfDocumentType
@@ -58,10 +60,12 @@ fun PdfImportScreen(
     isProcessing: Boolean,
     progress: PdfPageProgress?,
     layoutMode: LayoutOrderMode,
+    canUseAiExtraction: Boolean,
     onLayoutModeChange: (LayoutOrderMode) -> Unit,
     onUnlockPassword: (String) -> Unit,
     onPickAnotherPdf: () -> Unit,
     onStartProcessing: (startPage: Int, endPage: Int, mode: PdfProcessingMode) -> Unit,
+    onStartAiExtraction: (startPage: Int, endPage: Int) -> Unit,
     onCancelProcessing: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -117,7 +121,6 @@ fun PdfImportScreen(
         return
     }
 
-    // Kes PDF dilindungi kata laluan
     if (inspection.isPasswordProtected) {
         var passwordInput by remember(inspection.cachedPdfPath) { mutableStateOf("") }
         LazyColumn(
@@ -211,6 +214,8 @@ fun PdfImportScreen(
     } else {
         0
     }
+    val aiRangeValid = validationError == null &&
+        selectedPageCount in 1..AiVisionExtractor.MAX_PDF_PAGES_PER_AI_BATCH
 
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -320,7 +325,6 @@ fun PdfImportScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
 
-                        // Cip pantas julat halaman
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -424,7 +428,7 @@ fun PdfImportScreen(
                 }
             }
 
-            // Kad Mod Ekstraksi & Susunan Teks
+            // Kad Mod Ekstraksi & Susunan Teks (Offline)
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -436,7 +440,7 @@ fun PdfImportScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Kaedah Bacaan PDF",
+                            text = "Kaedah Bacaan PDF (Offline)",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -484,7 +488,68 @@ fun PdfImportScreen(
                 }
             }
 
-            // Kad Kemajuan Pemprosesan + Butang Batal
+            // Fasa 5b: Kad Opt-In Ekstrak PDF Guna AI (Wajib Julat Halaman <= 10, Atas Risiko Sendiri)
+            if (canUseAiExtraction && !isProcessing) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Ekstrak PDF Guna AI (Atas Risiko Sendiri)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            Text(
+                                text = "Halaman dalam julat dipilih akan dirender ke gambar (~1440 px, bebas EXIF) dan dihantar secara inline ke model visi AI anda. Wajib memilih julat khusus (maksimum ${AiVisionExtractor.MAX_PDF_PAGES_PER_AI_BATCH} halaman setiap sesi).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.92f)
+                            )
+                            if (validationError == null && selectedPageCount > AiVisionExtractor.MAX_PDF_PAGES_PER_AI_BATCH) {
+                                Text(
+                                    text = "Julat semasa ($selectedPageCount halaman) melebihi had ${AiVisionExtractor.MAX_PDF_PAGES_PER_AI_BATCH} halaman untuk ekstrak AI. Sila kecilkan julat halaman di atas.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (parsedStart != null && parsedEnd != null && aiRangeValid) {
+                                        onStartAiExtraction(parsedStart, parsedEnd)
+                                    }
+                                },
+                                enabled = aiRangeValid,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_ai),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text(
+                                    if (aiRangeValid && parsedStart != null && parsedEnd != null) {
+                                        "Ekstrak Guna AI (Hal. $parsedStart–$parsedEnd)"
+                                    } else {
+                                        "Pilih Julat 1–${AiVisionExtractor.MAX_PDF_PAGES_PER_AI_BATCH} Hal. Untuk AI"
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Kad Kemajuan Pemprosesan Offline + Butang Batal
             if (isProcessing && progress != null) {
                 item {
                     Card(
@@ -579,7 +644,7 @@ fun PdfImportScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.size(6.dp))
-                        Text("Baca PDF ($selectedPageCount Hal.)")
+                        Text("Baca Offline ($selectedPageCount Hal.)")
                     }
                 }
             }
