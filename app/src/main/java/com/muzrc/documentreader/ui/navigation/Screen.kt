@@ -45,6 +45,8 @@ sealed class Screen(
     )
 
     companion object {
-        val bottomTabs = listOf(Home, Documents, Settings)
+        // Getter supaya tidak tercetus NPE sebelum data object siap diinisialisasi
+        val bottomTabs: List<Screen>
+            get() = listOf(Home, Documents, Settings)
     }
 }
