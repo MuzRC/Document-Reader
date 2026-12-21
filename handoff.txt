@@ -1,6 +1,6 @@
 # HANDOFF: Document-Reader (Android OCR, PDF Hibrid & BYOK AI)
 
-## 0. Struktur Fail Repositori (Dikemaskini: Fasa 5a Fix + Fasa 5b)
+## 0. Struktur Fail Repositori (Dikemaskini: Fasa 6 — Lengkap)
 ```
 Document-Reader/
 ├── .github/
@@ -11,6 +11,8 @@ Document-Reader/
 ├── gradle.properties
 ├── handoff.txt
 ├── settings.gradle.kts
+├── scripts/
+│   └── check_16kb_alignment.py
 └── app/
     ├── build.gradle.kts
     ├── proguard-rules.pro
@@ -39,6 +41,7 @@ Document-Reader/
             │   │   ├── BoundingBoxLayoutSorter.kt
             │   │   ├── DocumentScannerHelper.kt
             │   │   ├── ImageCacheManager.kt
+            │   │   ├── MalayExtractiveSummarizer.kt
             │   │   ├── MalayTextReviewHelper.kt
             │   │   ├── MlKitOcrEngine.kt
             │   │   ├── OcrEngine.kt
@@ -46,6 +49,8 @@ Document-Reader/
             │   ├── pdf/
             │   │   ├── HybridPdfProcessor.kt
             │   │   └── PdfModels.kt
+            │   ├── update/
+            │   │   └── AppUpdateChecker.kt
             │   └── ui/
             │       ├── DocumentReaderApp.kt
             │       ├── components/
@@ -93,6 +98,7 @@ Document-Reader/
                 │   ├── ic_search.xml
                 │   ├── ic_share.xml
                 │   ├── ic_theme.xml
+                │   ├── ic_update.xml
                 │   ├── ic_visibility.xml
                 │   ├── ic_visibility_off.xml
                 │   ├── ic_zoom_in.xml
@@ -121,7 +127,7 @@ Document-Reader/
 - **Package / Application ID:** `com.muzrc.documentreader`
 - **Stack UI:** Kotlin + Jetpack Compose + Material 3 (`minSdk = 23`, `compileSdk = 35`, `targetSdk = 35`)
 - **Sasaran Platform:** Android (Split ABI: `arm64-v8a` & `armeabi-v7a`, tanpa universal APK)
-- **Hala Tuju Produk:** Teras imbasan OCR dan pembaca PDF berjalan 100% *on-device* (*offline*), ditambah pilihan **BYOK (*Bring Your Own Key*)** secara *opt-in* untuk ringkasan teks AI (Fasa 5a) dan ekstrak teks gambar/PDF AI *atas risiko sendiri* (Fasa 5b).
+- **Hala Tuju Produk:** Teras imbasan OCR, pembaca PDF hibrid, dan ringkasan ekstraktif BM berjalan *on-device* (*offline*), ditambah pilihan **BYOK (*Bring Your Own Key*)** secara *opt-in* untuk ringkasan teks AI (Fasa 5a) dan ekstrak teks gambar/PDF AI *atas risiko sendiri* (Fasa 5b).
 
 ## 2. Konfigurasi CI/CD & GitHub Secrets
 Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5 Repository Secrets:
@@ -153,20 +159,16 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 3. **Storan Sejarah & Privasi (Fasa 4):**
    - Pangkalan data tempatan **Room** (`2.6.1`), carian kata kunci, cip tapis (`Semua`, `Imbasan`, `Galeri`, `PDF`), suis *Jangan Simpan Sejarah*, suis *Auto-Padam Gambar Sementara*, dan pembersih cache/sejarah.
 4. **BYOK AI Opt-In (Fasa 5a & 5b — Tanpa Claude):**
-   - **Fasa 5a (Asas BYOK + Ringkasan Teks AI):**
-     - Kebenaran `INTERNET` & `ACCESS_NETWORK_STATE` dibuka secara opt-in (`AndroidManifest.xml`), dengan `network_security_config.xml` membenarkan HTTP tempatan bagi Ollama LAN manakala `ByokUrlValidator` menyekat HTTP bukan LAN.
-     - Penyedia yang disokong: **Google Gemini API** & **format serasi OpenAI** (OpenAI, **Ollama** di LAN rumah, dsb.) — ruangan `Base URL`, `Nama Model`, praset pantas, dan butang `Uji Sambungan`. **Claude tidak disokong / dibuang daripada skop.**
-     - Kunci API disulitkan dengan **Android Keystore (`AES/GCM/NoPadding`, 256-bit)** dalam `secure_byok_prefs.xml` (dikecualikan daripada Android Auto Backup).
-     - **Ringkasan Teks AI (`AiSummaryBottomSheet` + `ByokAiClient`):** Hantar teks *inline* sahaja, kotak pratonton & sunting, butang **Tapis Pantas** (`SensitiveDataRedactor`), *chunking* automatik, cip gaya (`Ringkas 5 poin`, `Terperinci`, `Tarikh / Tindakan Penting`), amaran *Free vs Paid Tier*, dan mesej ralat BM jelas.
-   - **Fasa 5b (Ekstrak Teks Guna AI — *Atas Risiko Sendiri*):**
-     - Suis opt-in berasingan (`enableAiImageExtraction`, mati secara lalai) dalam `SettingsScreen` & `ByokSecureStorage`.
-     - Pra-proses imej (`AiVisionImagePreparer`): buang 100% metadata EXIF (pengekodan semula JPEG bersih daripada `Bitmap`) dan kecilkan sisi terpanjang kepada `<= 1440 px` sebelum hantar *inline* (Base64 `inlineData` untuk Gemini; `data:image/jpeg;base64,...` untuk serasi OpenAI / Ollama Vision).
-     - Orkestrator `AiVisionExtractor` + `AiVisionExtractBottomSheet`: amaran ambar jelas, pilihan **`Ekstrak Sahaja`** vs **`Ekstrak & Ringkas`**, sokongan **Batal**, dan wajib julat halaman terkawal (`1–10` halaman setiap sesi) untuk PDF.
-5. **Antaramuka & Kod Warna Privasi:**
+   - **Fasa 5a:** Kebenaran `INTERNET` dibuka secara opt-in (`network_security_config.xml` untuk Ollama LAN; awan dipaksa HTTPS oleh `ByokUrlValidator`), Gemini & serasi OpenAI/Ollama LAN, kunci disulitkan Android Keystore AES-256-GCM dalam `secure_byok_prefs.xml`, *Tapis Pantas* `[DISOROK]`, *chunking* automatik, 3 gaya ringkasan, dan amaran *Free vs Paid Tier*.
+   - **Fasa 5b:** Suis berasingan `enableAiImageExtraction` (mati secara lalai), buang EXIF & kecilkan imej `<= 1440 px` (`AiVisionImagePreparer`), `AiVisionExtractBottomSheet` (*Atas Risiko Sendiri*, `Ekstrak Sahaja` vs `Ekstrak & Ringkas`, julat PDF `1–10` halaman).
+5. **Pemantapan, Kemas Kini Manual & Ringkasan Ekstraktif Offline (Fasa 6):**
+   - **Semak Kemas Kini Manual (`update/AppUpdateChecker.kt`):** Menyemak `https://raw.githubusercontent.com/MuzRC/Document-Reader/main/version.json` secara manual sahaja (tiada semakan automatik semasa dibuka), dengan *fallback* ke GitHub Releases API, perbandingan versi semantik + `versionCode`, pengesanan ABI peranti (`arm64-v8a` / `armeabi-v7a`), dan membuka pautan `https://` melalui pelayar.
+   - **Keserasian Halaman Memori 16 KB:** Tetapan `packaging.jniLibs.useLegacyPackaging = false` dalam `app/build.gradle.kts` ditambah bersama skrip `scripts/check_16kb_alignment.py` (Python 3 tulen, tanpa pip) untuk menyemak penjajaran ZIP (`STORED`, `offset % 16384 == 0`) dan header ELF `PT_LOAD` (`p_align >= 0x4000`) bagi setiap fail `.so` 64-bit dalam APK siap bina.
+   - **Ringkasan Ekstraktif Offline BM (`ocr/MalayExtractiveSummarizer.kt`):** Ringkasan 100% dalam peranti tanpa API menggunakan senarai *stopwords* BM (dan asas EN), *stemming* imbuhan BM ringan (`meN-`, `beR-`, `teR-`, `peN-`, `di-`, `ke-`, `se-`, `-kan`, `-an`, `-i`, `-nya`, `-lah/-kah/-tah/-pun`), pemarkahan fakta (`RM`, tarikh, `%`, kata tindakan), dan tapisan ayat bertindih (*Jaccard*). Disambung ke sub-tab `Ringkasan` (`3`, `5`, atau `7` ayat) dan disimpan terus ke Room DB.
+6. **Antaramuka & Kod Warna Privasi:**
    - Bahasa Melayu ringkas dan jelas. Tema: `Sistem / Terang / Gelap / Kertas Suam`.
    - **Kod warna dinamik:** Hijau/Teal (Offline Tempatan), Biru (LAN Ollama), Ambar/Oren (Awan BYOK & tanda `< 0.70`).
    - **3 Tab Bawah:** `Utama`, `Dokumen`, `Tetapan`.
-   - **Skrin Pembaca & Penyunting:** 3 sub-tab (`Teks`, `Ringkasan`, `Asal`) + bar tindakan melekat (`Salin`, `Kongsi`, `Eksport .txt/.md`, `Padam`).
 
 ## 4. Pelan 8 Fasa & Status Projek
 - [x] **Fasa 0 — Tapak Projek, Baiki `build.yml` & Kemas Kini `handoff.txt`** *(Selesai)*
@@ -174,14 +176,13 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 - [x] **Fasa 2 — Skrin Pembaca & Penyunting + Semakan BM** *(Selesai)*
 - [x] **Fasa 3 — Pembaca PDF Hibrid (Offline)** *(Selesai)*
 - [x] **Fasa 4 — Storan Sejarah (Room), Carian & Kawalan Privasi** *(Selesai)*
-- [x] **Fasa 5a — Asas BYOK Selamat (Keystore AES-GCM), Tetapan Penyedia & Ringkasan Teks AI** *(Selesai; pembaikan `ColumnScope` pada `SettingsCard` dalam `SettingsScreen.kt` dicantumkan bersama Fasa 5b)*
-- [x] **Fasa 5b — Ekstrak Teks Gambar & PDF Guna AI (*Atas Risiko Sendiri*)** *(Siap dalam pakej zip gabungan Fasa 5a-fix + 5b; menunggu push & pengesahan build GitHub Actions)*
-  - Dibaiki ralat kompilasi Fasa 5a dalam `SettingsScreen.kt` (`SettingsCard` kini guna `ColumnScope.() -> Unit` untuk menyokong `Modifier.align(Alignment.End)`).
-  - Ditambah suis opt-in berasingan `enableAiImageExtraction` (mati secara lalai) berserta amaran ambar dalam `ByokModels.kt`, `ByokSecureStorage.kt`, dan `SettingsScreen.kt`.
-  - Diwujudkan `AiVisionImagePreparer.kt` (buang metadata EXIF & kecilkan gambar kepada `<= 1440 px`), `AiVisionExtractor.kt` (ekstrak halaman gambar & julat PDF `1–10` halaman), `AiVisionExtractBottomSheet.kt` (amaran ambar, pilihan `Ekstrak Sahaja` vs `Ekstrak & Ringkas`, kemajuan & butang Batal), serta sambungan *inline vision* Gemini & serasi OpenAI / Ollama dalam `ByokAiClient.kt`.
-  - Dikemaskini `PreviewCropScreen.kt`, `PdfImportScreen.kt`, dan `DocumentReaderApp.kt` untuk menyambungkan butang opt-in ambar ke aliran Pembaca & Room DB sambil mengekalkan OCR/PDF Offline sebagai tindakan utama.
-- [ ] **Fasa 6 — Pemantapan, Semak Kemas Kini & Pilihan** *(Dirancang)*
-  - Semak kemas kini manual melalui `version.json`, semak keserasian *16 KB memory page size*, *(pilihan)* ringkasan ekstraktif *offline* BM (*stopwords* & *stemming*).
+- [x] **Fasa 5a — Asas BYOK Selamat (Keystore AES-GCM), Tetapan Penyedia & Ringkasan Teks AI** *(Selesai)*
+- [x] **Fasa 5b — Ekstrak Teks Gambar & PDF Guna AI (*Atas Risiko Sendiri*)** *(Selesai)*
+- [x] **Fasa 6 — Pemantapan, Semak Kemas Kini Manual, 16 KB & Ringkasan Ekstraktif Offline BM** *(Siap dalam pakej zip Fasa 6; menunggu push, pengesahan build GitHub Actions & ujian semakan 16 KB pada APK sebenar)*
+  - Ditambah `packaging.jniLibs.useLegacyPackaging = false` (`app/build.gradle.kts`) dan skrip `scripts/check_16kb_alignment.py` untuk mengaudit penjajaran 16 KB pada APK `arm64-v8a` & `armeabi-v7a`.
+  - Diwujudkan `update/AppUpdateChecker.kt` dan ikon `ic_update.xml`, disambungkan ke kad **Info & Kemas Kini** di `SettingsScreen.kt` (semakan manual `version.json` + *fallback* GitHub Releases API, paparan nota kemas kini, pautan muat turun ikut ABI peranti).
+  - Diwujudkan `ocr/MalayExtractiveSummarizer.kt` (*stopwords* + *stemming* ringan BM) dan disambungkan ke sub-tab `Ringkasan` dalam `OcrResultScreen.kt` (`3 / 5 / 7 ayat`).
+  - Dikemaskini `app/proguard-rules.pro` untuk pakej `update`.
 
 ## 5. Arahan Kekal Untuk Agen / Pembangun Seterusnya
 1. **Format Penyerahan:** Sentiasa bungkus fail yang berubah/baharu dengan laluan penuh dalam satu fail `.zip`; jangan paparkan blok kod penuh atau kandungan fail teks dalam sembang. Kemas kini `handoff.txt` pada setiap fasa.
@@ -189,3 +190,4 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 3. **Janaan Berfasa:** Jangan ulang fail fasa terdahulu yang tidak berubah; kekalkan struktur direktori kecuali ada fail baharu/dipadam.
 4. **Arahan Termux:** Sertakan arahan gabungan `git pull --rebase origin main` + `unzip` + `git add` + `git commit` + `git push origin main` (arahan `git clone` hanya untuk Fasa 0). Jika ada fail sedia ada yang diperlukan belum dilampirkan, minta pengguna salin ke folder `/sdcard/Download`.
 5. **Integriti CI/CD:** Jangan ubah `build.yml` atau padam `handoff.txt` tanpa arahan. Guna `[skip ci]` pada mesej commit jika hanya ubah dokumentasi. Pastikan `splits.abi` (`arm64-v8a`, `armeabi-v7a`) tidak bercanggah dengan `ndk.abiFilters` dan `-PversionCode` / `-PversionName` terus disokong.
+6. **Semakan Akhir Selepas Build Fasa 6:** Uji butang *Semak Kemas Kini (Manual)* dengan `version.json` sebenar, uji ringkasan ekstraktif offline BM vs ringkasan BYOK, dan jalankan `python3 scripts/check_16kb_alignment.py <apk-arm64-v8a>` untuk sahkan status penjajaran 16 KB setiap fail `.so` pihak ketiga.

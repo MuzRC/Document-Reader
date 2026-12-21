@@ -73,6 +73,7 @@ import com.muzrc.documentreader.ai.ByokConfig
 import com.muzrc.documentreader.ai.ByokConnectionScope
 import com.muzrc.documentreader.ocr.ImageCacheManager
 import com.muzrc.documentreader.ocr.LayoutOrderMode
+import com.muzrc.documentreader.ocr.MalayExtractiveSummarizer
 import com.muzrc.documentreader.ocr.MalayTextReviewHelper
 import com.muzrc.documentreader.ocr.OcrSessionResult
 import com.muzrc.documentreader.ocr.TextReviewSuggestion
@@ -139,7 +140,6 @@ fun OcrResultScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // 3 Sub-tab utama Pembaca & Penyunting: Teks | Ringkasan | Asal
         TabRow(
             selectedTabIndex = selectedTab.ordinal,
             containerColor = MaterialTheme.colorScheme.surface
@@ -158,7 +158,6 @@ fun OcrResultScreen(
             }
         }
 
-        // Kandungan sub-tab
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -236,6 +235,10 @@ fun OcrResultScreen(
                         byokConfig = byokConfig,
                         onOpenAiSummary = { showAiSummarySheet = true },
                         onOpenSettings = onOpenSettings,
+                        onGenerateOfflineSummary = { offlineSummary ->
+                            onUpdateSession(session.copy(summaryText = offlineSummary))
+                            onCopySuccess("Ringkasan ekstraktif offline (BM) berjaya dijana & disimpan.")
+                        },
                         onCopySummary = { summary ->
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("Ringkasan ${session.title}", summary))
@@ -254,7 +257,6 @@ fun OcrResultScreen(
             }
         }
 
-        // Bar tindakan melekat bawah: Salin | Kongsi | Eksport | Padam
         Surface(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 3.dp,
@@ -303,7 +305,6 @@ fun OcrResultScreen(
         }
     }
 
-    // Bottom Sheet Ringkasan AI BYOK (Fasa 5a)
     if (showAiSummarySheet) {
         AiSummaryBottomSheet(
             initialText = currentOutput.text,
@@ -318,7 +319,6 @@ fun OcrResultScreen(
         )
     }
 
-    // Bottom Sheet semakan perkataan keyakinan rendah (< 0.70) bersama potongan crop gambar asal
     val activeIdx = selectedLowConfIndex
     val spans = currentOutput.lowConfidenceSpans
     if (activeIdx != null && activeIdx in spans.indices) {
@@ -353,7 +353,6 @@ fun OcrResultScreen(
         )
     }
 
-    // Bottom Sheet pilihan Eksport .txt / .md
     if (showExportSheet) {
         val exportSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
@@ -400,7 +399,6 @@ fun OcrResultScreen(
         }
     }
 
-    // Dialog pengesahan Padam
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
@@ -778,6 +776,7 @@ private fun ReaderSummarySubTab(
     byokConfig: ByokConfig,
     onOpenAiSummary: () -> Unit,
     onOpenSettings: () -> Unit,
+    onGenerateOfflineSummary: (String) -> Unit,
     onCopySummary: (String) -> Unit,
     onClearSummary: () -> Unit
 ) {
@@ -785,6 +784,7 @@ private fun ReaderSummarySubTab(
     val stats = remember(activeText) {
         MalayTextReviewHelper.computeStats(activeText)
     }
+    var offlineSentenceCount by remember { mutableIntStateOf(5) }
 
     val byokCardBg = when (byokConfig.connectionScope) {
         ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.secondaryContainer
@@ -802,6 +802,82 @@ private fun ReaderSummarySubTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Fasa 6: Kad Ringkasan Ekstraktif Offline BM (stopwords + stemming ringan, tanpa internet)
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_offline),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Ringkasan Ekstraktif Offline",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Text(
+                            text = "BM Tempatan",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Text(
+                        text = "Pilih ayat paling penting terus dalam peranti (stopwords & stemming ringan BM), tanpa internet atau kunci API.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(3, 5, 7).forEach { count ->
+                            FilterChip(
+                                selected = offlineSentenceCount == count,
+                                onClick = { offlineSentenceCount = count },
+                                label = { Text("$count ayat") }
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            val result = MalayExtractiveSummarizer.summarize(
+                                rawText = activeText,
+                                maxSentences = offlineSentenceCount
+                            )
+                            if (result.isNotBlank()) {
+                                onGenerateOfflineSummary(result)
+                            }
+                        },
+                        enabled = activeText.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Jana Ringkasan Offline ($offlineSentenceCount ayat)")
+                    }
+                }
+            }
+        }
+
         // Kad Tindakan Ringkasan AI (BYOK Fasa 5a)
         item {
             Surface(
@@ -877,7 +953,6 @@ private fun ReaderSummarySubTab(
             }
         }
 
-        // Paparan Ringkasan AI yang telah dijana & disimpan
         if (!session.summaryText.isNullOrBlank()) {
             item {
                 Card(
@@ -933,7 +1008,7 @@ private fun ReaderSummarySubTab(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Statistik Pantas (100% Offline)",
+                        text = "Statistik Pantas (Offline)",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )

@@ -86,6 +86,10 @@ android {
     }
 
     packaging {
+        // Fasa 6: Pustaka natif (.so) tidak dimampatkan supaya sejajar untuk sokongan halaman memori 16 KB (AGP 8.5.1+)
+        jniLibs {
+            useLegacyPackaging = false
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/META-INF/DEPENDENCIES"

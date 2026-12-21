@@ -1,5 +1,5 @@
 # Document-Reader ProGuard / R8 Rules
-# Peraturan khusus ML Kit, PDFBox-Android, Room & BYOK ditambah mengikut fasa.
+# Peraturan khusus ML Kit, PDFBox-Android, Room, BYOK & Kemas Kini ditambah mengikut fasa.
 
 -keepattributes SourceFile,LineNumberTable
 
@@ -22,3 +22,6 @@
 
 # Fasa 5: BYOK AI & Keystore
 -keep class com.muzrc.documentreader.ai.** { *; }
+
+# Fasa 6: Semakan Kemas Kini Manual
+-keep class com.muzrc.documentreader.update.** { *; }

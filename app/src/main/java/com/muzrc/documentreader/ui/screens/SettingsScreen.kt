@@ -1,5 +1,7 @@
 package com.muzrc.documentreader.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,11 +12,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -56,6 +61,8 @@ import com.muzrc.documentreader.ai.ByokTestResult
 import com.muzrc.documentreader.ocr.ImageCacheManager
 import com.muzrc.documentreader.ocr.LayoutOrderMode
 import com.muzrc.documentreader.ui.theme.ThemeMode
+import com.muzrc.documentreader.update.AppUpdateChecker
+import com.muzrc.documentreader.update.UpdateCheckResult
 import kotlinx.coroutines.launch
 
 @Composable
@@ -78,10 +85,25 @@ fun SettingsScreen(
     onClearAllHistoryClick: () -> Unit,
     onInfoClick: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showClearHistoryDialog by remember { mutableStateOf(false) }
 
-    // Keadaan draf BYOK (segerak dengan byokConfig)
+    // Keadaan semakan kemas kini manual (Fasa 6)
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    val preferredAbi = remember { AppUpdateChecker.currentDevicePreferredAbi() }
+
+    val openHttpsInBrowser: (String) -> Unit = { url ->
+        val safeUrl = AppUpdateChecker.sanitizeHttpsUrl(url) ?: AppUpdateChecker.RELEASES_PAGE_URL
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
+        }.onFailure {
+            onInfoClick("Tiada pelayar web ditemui untuk membuka pautan muat turun.")
+        }
+    }
+
     var draftEnabled by remember(byokConfig) { mutableStateOf(byokConfig.isEnabled) }
     var draftProvider by remember(byokConfig) { mutableStateOf(byokConfig.provider) }
     var draftApiKey by remember(byokConfig) { mutableStateOf(byokConfig.apiKey) }
@@ -143,7 +165,7 @@ fun SettingsScreen(
             ) {
                 SettingRowItem(
                     label = "Enjin OCR Aktif",
-                    value = "ML Kit v2 Bundled (100% Offline, Skrip Latin)"
+                    value = "ML Kit v2 Bundled (Offline, Skrip Latin)"
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 SettingRowItem(
@@ -152,8 +174,8 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 SettingRowItem(
-                    label = "Semakan Keyakinan & Format BM",
-                    value = "Tanda ambar < 0.70 + potongan gambar asal + cadangan RM/tarikh"
+                    label = "Ringkasan Ekstraktif & Semakan BM",
+                    value = "Offline (stopwords/stemming ringan BM, tanda ambar < 0.70 & cadangan RM/tarikh)"
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 Text(
@@ -179,7 +201,6 @@ fun SettingsScreen(
             }
         }
 
-        // Fasa 5a & 5b: Kad Tetapan AI & BYOK Penuh (Gemini & Serasi OpenAI / Ollama LAN — Tanpa Claude)
         item {
             val accent = when (draftConfig.connectionScope) {
                 ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.secondary
@@ -205,7 +226,6 @@ fun SettingsScreen(
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-                // Lencana Kod Warna Privasi
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
@@ -267,7 +287,6 @@ fun SettingsScreen(
                         modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
                     )
 
-                    // Praset pantas Base URL & Model
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
@@ -475,7 +494,6 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Fasa 5b: Suis Opt-In Berasingan — Ekstrak Teks Guna AI (Atas Risiko Sendiri)
                     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
                     SettingSwitchRow(
                         label = "Ekstrak Teks Gambar & PDF Guna AI",
@@ -528,7 +546,7 @@ fun SettingsScreen(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 SettingRowItem(
                     label = "Kebenaran Internet",
-                    value = "Opt-In (Hanya digunakan apabila BYOK diaktifkan & pengguna menekan butang AI)"
+                    value = "Opt-In (Hanya digunakan apabila pengguna menekan butang AI atau Semak Kemas Kini)"
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 SettingRowItem(
@@ -582,52 +600,215 @@ fun SettingsScreen(
             }
         }
 
+        // Fasa 6: Kad Info, Keserasian 16 KB & Semak Kemas Kini Manual (version.json)
         item {
-            Card(
-                onClick = {
-                    onInfoClick("Semak kemas kini manual daripada version.json akan diaktifkan pada Fasa 6.")
-                },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+            SettingsCard(
+                title = "Info & Kemas Kini",
+                iconRes = R.drawable.ic_info,
+                accentColor = MaterialTheme.colorScheme.primary
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                SettingRowItem(
+                    label = "Versi Aplikasi",
+                    value = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                SettingRowItem(
+                    label = "ABI Peranti",
+                    value = preferredAbi
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                SettingRowItem(
+                    label = "Keserasian Halaman Memori 16 KB",
+                    value = "jniLibs.useLegacyPackaging = false (sahkan APK guna scripts/check_16kb_alignment.py)"
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                SettingRowItem(
+                    label = "Pencipta",
+                    value = "Musa Bin Sarudin (MuzRC)"
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+                Text(
+                    text = "Semakan dilakukan secara manual sahaja melalui version.json di GitHub (tiada semakan automatik).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.size(8.dp))
+
+                Button(
+                    onClick = {
+                        isCheckingUpdate = true
+                        updateResult = null
+                        scope.launch {
+                            val result = AppUpdateChecker.checkForUpdate()
+                            updateResult = result
+                            isCheckingUpdate = false
+                            showUpdateDialog = true
+                        }
+                    },
+                    enabled = !isCheckingUpdate,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    if (isCheckingUpdate) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text("Menyemak version.json...")
+                    } else {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_info),
+                            painter = painterResource(id = R.drawable.ic_update),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Text(
-                            text = "Info & Kemas Kini",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text("Semak Kemas Kini (Manual)")
                     }
-                    SettingRowItem(
-                        label = "Versi Aplikasi",
-                        value = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    SettingRowItem(
-                        label = "Pencipta",
-                        value = "Musa Bin Sarudin (MuzRC)"
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    SettingRowItem(
-                        label = "Semak Kemas Kini",
-                        value = "Manual via version.json (Fasa 6)"
-                    )
                 }
+
+                when (val last = updateResult) {
+                    is UpdateCheckResult.UpToDate -> {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                        ) {
+                            Text(
+                                text = "Terkini: v${last.currentVersionName} (disemak melalui ${last.sourceLabel}).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                        ) {
+                            Text(
+                                text = "Versi baharu tersedia: v${last.release.latestVersionName} (ketik Semak atau buka GitHub Releases).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    is UpdateCheckResult.Error -> {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                        ) {
+                            Text(
+                                text = last.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    null -> Unit
+                }
+
+                TextButton(
+                    onClick = { openHttpsInBrowser(AppUpdateChecker.RELEASES_PAGE_URL) },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text("Buka Halaman GitHub Releases")
+                }
+            }
+        }
+    }
+
+    val dialogResult = updateResult
+    if (showUpdateDialog && dialogResult != null) {
+        when (dialogResult) {
+            is UpdateCheckResult.UpdateAvailable -> {
+                val release = dialogResult.release
+                val targetUrl = release.recommendedDownloadUrl ?: release.releasePageUrl
+                AlertDialog(
+                    onDismissRequest = { showUpdateDialog = false },
+                    title = { Text("Kemas Kini Tersedia (v${release.latestVersionName})") },
+                    text = {
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 280.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Versi semasa: v${dialogResult.currentVersionName} (Build ${dialogResult.currentVersionCode})\nSumber: ${release.sourceLabel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Fail disyorkan: ${release.recommendedApkName}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (release.releaseNotes.isNotBlank()) {
+                                HorizontalDivider()
+                                Text(
+                                    text = release.releaseNotes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                showUpdateDialog = false
+                                openHttpsInBrowser(targetUrl)
+                            }
+                        ) {
+                            Text(if (release.recommendedDownloadUrl != null) "Muat Turun APK" else "Buka Release")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showUpdateDialog = false }) {
+                            Text("Nanti")
+                        }
+                    }
+                )
+            }
+            is UpdateCheckResult.UpToDate -> {
+                AlertDialog(
+                    onDismissRequest = { showUpdateDialog = false },
+                    title = { Text("Aplikasi Sudah Terkini") },
+                    text = {
+                        Text("Anda sedang menggunakan versi terbaru v${dialogResult.currentVersionName} (Build ${dialogResult.currentVersionCode}) mengikut ${dialogResult.sourceLabel}.")
+                    },
+                    confirmButton = {
+                        Button(onClick = { showUpdateDialog = false }) {
+                            Text("OK")
+                        }
+                    }
+                )
+            }
+            is UpdateCheckResult.Error -> {
+                AlertDialog(
+                    onDismissRequest = { showUpdateDialog = false },
+                    title = { Text("Semakan Gagal") },
+                    text = { Text(dialogResult.message) },
+                    confirmButton = {
+                        Button(onClick = { showUpdateDialog = false }) {
+                            Text("Tutup")
+                        }
+                    }
+                )
             }
         }
     }

@@ -1,0 +1,269 @@
+package com.muzrc.documentreader.ocr
+
+import java.util.Locale
+import kotlin.math.ln
+
+/**
+ * Ringkasan ekstraktif 100% offline untuk dokumen Bahasa Melayu (dan istilah campuran Inggeris):
+ * - Membuang kata tugas lazim (stopwords BM & ringkas EN).
+ * - Menggunakan stemming imbuhan Bahasa Melayu ringan (awalan/akhiran asas).
+ * - Memberi keutamaan kepada kekerapan kata dasar, nilai RM, tarikh, peratusan, dan kata tindakan penting.
+ * - Mengelakkan ayat berulang (Jaccard overlap) dan mengekalkan urutan bacaan asal.
+ */
+object MalayExtractiveSummarizer {
+
+    private val malayAndBasicStopwords = setOf(
+        // Kata hubung, sendi, tugas & penegas BM
+        "yang", "dan", "di", "ke", "dari", "daripada", "untuk", "dengan", "pada", "dalam",
+        "ini", "itu", "adalah", "ialah", "akan", "telah", "sudah", "belum", "tidak", "bukan",
+        "ada", "tiada", "juga", "atau", "tetapi", "tapi", "kerana", "sebab", "jika", "kalau",
+        "apabila", "bila", "seperti", "oleh", "sebagai", "kepada", "terhadap", "antara", "serta",
+        "sambil", "supaya", "agar", "namun", "walaupun", "meskipun", "maka", "bahawa", "tersebut",
+        "bagi", "hingga", "sehingga", "selepas", "sebelum", "semasa", "ketika", "lebih", "kurang",
+        "sangat", "amat", "paling", "sahaja", "saja", "hanya", "semua", "setiap", "beberapa",
+        "banyak", "sedikit", "mana", "mengapa", "kenapa", "bagaimana", "siapa", "apa", "iaitu",
+        "yakni", "sering", "sentiasa", "masih", "pernah", "dapat", "boleh", "mesti", "harus",
+        "pula", "lagi", "pun", "lah", "kah", "tah", "nya", "sini", "situ", "sana", "atas", "bawah",
+        "luar", "tanpa", "melalui", "tentang", "mengenai", "menurut", "selain", "kecuali", "walau",
+        "kami", "kita", "saya", "aku", "anda", "awak", "kamu", "mereka", "dia", "beliau",
+        "satu", "dua", "tiga", "empat", "lima", "para", "pihak", "orang", "hal", "perkara",
+        // Stopwords Inggeris asas (dokumen campuran/resit)
+        "the", "and", "for", "with", "from", "that", "this", "are", "was", "were", "have",
+        "has", "had", "not", "but", "you", "your", "our", "their", "been", "into", "more", "will"
+    )
+
+    private val actionKeywordsStemmed = setOf(
+        "bayar", "jumlah", "baki", "tarikh", "tamat", "akhir", "wajib", "perlu", "mohon",
+        "sila", "tindak", "hantar", "lulus", "keputus", "lapor", "mesyuarat", "penting",
+        "amaran", "notis", "resit", "invois", "akaun", "denda", "sah", "batal", "segera",
+        "total", "due", "amount", "paid", "deadline", "urgent", "notice"
+    )
+
+    private val rmCueRegex = Regex("\\bRM\\s?\\d", RegexOption.IGNORE_CASE)
+    private val dateCueRegex = Regex(
+        "\\b\\d{1,2}[/\\-]\\d{1,2}[/\\-](?:19|20)\\d{2}\\b|\\b\\d{1,2}\\s+(?:Januari|Februari|Mac|April|Mei|Jun|Julai|Ogos|September|Oktober|November|Disember)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val percentCueRegex = Regex("\\b\\d+(?:\\.\\d+)?%")
+    private val pageHeaderRegex = Regex("^---\\s*Halaman\\s+\\d+.*---$", RegexOption.IGNORE_CASE)
+    private val wordSplitRegex = Regex("[^\\p{L}\\p{N}]+")
+    private val sentenceBoundaryRegex = Regex("(?<=[.!?])\\s+(?=[A-Z0-9\"'\\(\\[])")
+    private val multiSpaceRegex = Regex("\\s+")
+
+    private val commonAbbrevEndings = listOf(
+        "en.", "pn.", "dr.", "prof.", "hj.", "hjh.", "bil.", "no.", "hlm.", "hal.",
+        "sdn.", "bhd.", "dll.", "dsb.", "spt.", "jln.", "mr.", "mrs.", "ms."
+    )
+
+    private data class CandidateSentence(
+        val index: Int,
+        val text: String,
+        val stems: Set<String>,
+        val score: Double
+    )
+
+    fun summarize(rawText: String, maxSentences: Int = 5): String {
+        val targetCount = maxSentences.coerceIn(1, 10)
+        val sentences = splitIntoSentences(rawText)
+        if (sentences.isEmpty()) return ""
+        if (sentences.size <= targetCount) {
+            return sentences.joinToString("\n") { "- $it" }
+        }
+
+        val sentenceStemsList = sentences.map { tokenizeAndStem(it) }
+
+        val termFreq = mutableMapOf<String, Int>()
+        sentenceStemsList.forEach { stems ->
+            stems.forEach { stem ->
+                termFreq[stem] = (termFreq[stem] ?: 0) + 1
+            }
+        }
+        val maxTf = termFreq.values.maxOrNull()?.toDouble()?.coerceAtLeast(1.0) ?: 1.0
+
+        val candidates = sentences.mapIndexed { idx, sentence ->
+            val stems = sentenceStemsList[idx]
+            val uniqueStems = stems.toSet()
+
+            val tfScore = if (uniqueStems.isEmpty()) {
+                0.0
+            } else {
+                val sum = uniqueStems.sumOf { (termFreq[it] ?: 0) / maxTf }
+                sum / ln(uniqueStems.size + 2.5)
+            }
+
+            var cueBonus = 0.0
+            if (rmCueRegex.containsMatchIn(sentence)) cueBonus += 0.90
+            if (dateCueRegex.containsMatchIn(sentence)) cueBonus += 0.80
+            if (percentCueRegex.containsMatchIn(sentence)) cueBonus += 0.45
+            val actionMatches = uniqueStems.count { it in actionKeywordsStemmed }
+            cueBonus += (actionMatches * 0.25).coerceAtMost(0.75)
+
+            val positionBonus = when (idx) {
+                0 -> 0.45
+                1 -> 0.20
+                else -> 0.0
+            }
+
+            val lengthFactor = when {
+                sentence.length < 22 -> 0.55
+                sentence.length in 35..190 -> 1.10
+                sentence.length > 320 -> 0.82
+                else -> 1.0
+            }
+
+            val totalScore = (tfScore + cueBonus + positionBonus) * lengthFactor
+            CandidateSentence(
+                index = idx,
+                text = sentence,
+                stems = uniqueStems,
+                score = totalScore
+            )
+        }
+
+        val selected = mutableListOf<CandidateSentence>()
+        for (candidate in candidates.sortedByDescending { it.score }) {
+            if (selected.size >= targetCount) break
+            val isDuplicate = selected.any { picked ->
+                jaccardOverlap(picked.stems, candidate.stems) > 0.65
+            }
+            if (!isDuplicate) {
+                selected.add(candidate)
+            }
+        }
+
+        if (selected.size < targetCount) {
+            for (candidate in candidates.sortedByDescending { it.score }) {
+                if (selected.size >= targetCount) break
+                if (selected.none { it.index == candidate.index }) {
+                    selected.add(candidate)
+                }
+            }
+        }
+
+        return selected
+            .sortedBy { it.index }
+            .joinToString("\n") { "- ${it.text}" }
+    }
+
+    internal fun splitIntoSentences(rawText: String): List<String> {
+        val result = mutableListOf<String>()
+        val cleanedLines = rawText
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !pageHeaderRegex.matches(it) }
+
+        val blocks = mutableListOf<String>()
+        val currentParagraph = StringBuilder()
+
+        fun flushParagraph() {
+            val txt = currentParagraph.toString().replace(multiSpaceRegex, " ").trim()
+            if (txt.isNotEmpty()) blocks.add(txt)
+            currentParagraph.clear()
+        }
+
+        for (line in cleanedLines) {
+            val isBulletOrNumbered = line.startsWith("- ") || line.startsWith("• ") ||
+                line.startsWith("* ") || line.matches(Regex("^\\d+[.)]\\s+.*"))
+            val looksLikeReceiptRow = line.contains("   ") ||
+                (line.length < 70 && rmCueRegex.containsMatchIn(line))
+
+            if (isBulletOrNumbered || looksLikeReceiptRow) {
+                flushParagraph()
+                blocks.add(line.removePrefix("- ").removePrefix("• ").removePrefix("* ").trim())
+            } else {
+                if (currentParagraph.isNotEmpty()) currentParagraph.append(' ')
+                currentParagraph.append(line)
+                if (line.endsWith('.') || line.endsWith('!') || line.endsWith('?') || line.endsWith(':')) {
+                    val lower = line.lowercase(Locale.ROOT)
+                    if (commonAbbrevEndings.none { lower.endsWith(it) }) {
+                        flushParagraph()
+                    }
+                }
+            }
+        }
+        flushParagraph()
+
+        for (block in blocks) {
+            val rawParts = block.split(sentenceBoundaryRegex)
+            val merged = mutableListOf<String>()
+            for (part in rawParts) {
+                val p = part.trim()
+                if (p.isEmpty()) continue
+                if (merged.isNotEmpty()) {
+                    val prevLower = merged.last().lowercase(Locale.ROOT)
+                    if (commonAbbrevEndings.any { prevLower.endsWith(it) }) {
+                        merged[merged.lastIndex] = "${merged.last()} $p"
+                        continue
+                    }
+                }
+                merged.add(p)
+            }
+            merged.forEach { sentence ->
+                if (sentence.any { it.isLetterOrDigit() } && sentence.length >= 8) {
+                    result.add(sentence)
+                }
+            }
+        }
+
+        return result
+    }
+
+    internal fun tokenizeAndStem(sentence: String): List<String> {
+        return sentence
+            .lowercase(Locale.ROOT)
+            .split(wordSplitRegex)
+            .filter { token ->
+                token.length >= 3 &&
+                    token !in malayAndBasicStopwords &&
+                    token.any { it.isLetter() }
+            }
+            .map { stemMalayWord(it) }
+            .filter { it.length >= 3 && it !in malayAndBasicStopwords }
+    }
+
+    internal fun stemMalayWord(word: String): String {
+        var w = word.lowercase(Locale.ROOT)
+        if (w.length <= 4) return w
+
+        for (particle in listOf("lah", "kah", "tah", "pun")) {
+            if (w.endsWith(particle) && w.length - particle.length >= 4) {
+                w = w.dropLast(particle.length)
+                break
+            }
+        }
+
+        if (w.endsWith("nya") && w.length - 3 >= 4) {
+            w = w.dropLast(3)
+        }
+
+        val prefixes = listOf(
+            "menge", "peng", "meng", "peny", "meny", "pem", "mem", "pen", "men",
+            "per", "ber", "ter", "di", "ke", "se"
+        )
+        for (prefix in prefixes) {
+            if (w.startsWith(prefix) && w.length - prefix.length >= 4) {
+                w = w.removePrefix(prefix)
+                break
+            }
+        }
+
+        val suffixes = listOf("kan", "an", "i")
+        for (suffix in suffixes) {
+            if (w.endsWith(suffix) && w.length - suffix.length >= 4) {
+                w = w.dropLast(suffix.length)
+                break
+            }
+        }
+
+        return w
+    }
+
+    private fun jaccardOverlap(a: Set<String>, b: Set<String>): Double {
+        if (a.isEmpty() || b.isEmpty()) return 0.0
+        val intersection = a.count { it in b }
+        val union = a.size + b.size - intersection
+        return if (union <= 0) 0.0 else intersection.toDouble() / union.toDouble()
+    }
+}
