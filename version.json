@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.0.19",
-  "versionCode": 19,
-  "releaseNotes": "- Memperkenalkan ciri baharu ekstrak teks daripada gambar dan fail",
-  "downloadUrl": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.19/Document-Reader-v1.0.19-arm64-v8a-signed.apk",
+  "latestVersion": "1.0.21",
+  "versionCode": 21,
+  "releaseNotes": "- Membolehkan anda menyemak kemas kini aplikasi secara manual dengan lebih mudah.\n- Prestasi aplikasi dipertingkatkan agar lebih serasi dengan peranti telefon terkini.\n- Penambahbaikan pada ciri ringkasan teks Bahasa Melayu yang boleh digunakan tanpa capaian internet.",
+  "downloadUrl": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.21/Document-Reader-v1.0.21-arm64-v8a-signed.apk",
   "downloadUrls": {
-    "arm64-v8a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.19/Document-Reader-v1.0.19-arm64-v8a-signed.apk",
-    "armeabi-v7a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.19/Document-Reader-v1.0.19-armeabi-v7a-signed.apk"
+    "arm64-v8a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.21/Document-Reader-v1.0.21-arm64-v8a-signed.apk",
+    "armeabi-v7a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.21/Document-Reader-v1.0.21-armeabi-v7a-signed.apk"
   },
-  "updatedAt": "2026-12-21T14:10:19.530979+00:00"
+  "updatedAt": "2026-12-21T14:20:48.185720+00:00"
 }
