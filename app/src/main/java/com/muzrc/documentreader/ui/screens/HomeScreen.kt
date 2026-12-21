@@ -178,8 +178,7 @@ fun HomeScreen(
         } else {
             items(recentSessions, key = { it.id }) { session ->
                 val preview = session.combinedOutput().text
-                    .replace('
-', ' ')
+                    .replace('\n', ' ')
                     .ifBlank { "(Tiada teks dikesan)" }
                 Card(
                     onClick = { onOpenSession(session) },

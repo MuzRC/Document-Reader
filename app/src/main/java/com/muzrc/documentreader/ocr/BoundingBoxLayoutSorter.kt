@@ -28,14 +28,11 @@ object BoundingBoxLayoutSorter {
             if (lines.isEmpty()) return@forEachIndexed
 
             if (builder.isNotEmpty() && blockIdx > 0) {
-                builder.append("
-
-")
+                builder.append("\n\n")
             }
 
             lines.forEachIndexed { lineIdx, line ->
-                if (lineIdx > 0) builder.append("
-")
+                if (lineIdx > 0) builder.append("\n")
                 appendLineWords(builder, spans, line, pageIndex)
             }
         }
@@ -105,8 +102,7 @@ object BoundingBoxLayoutSorter {
         val spans = mutableListOf<HighlightedWordSpan>()
 
         orderedBands.forEachIndexed { bandIdx, band ->
-            if (bandIdx > 0) builder.append("
-")
+            if (bandIdx > 0) builder.append("\n")
             band.forEachIndexed { itemIdx, line ->
                 if (itemIdx > 0) {
                     val prevRight = band[itemIdx - 1].boundingBox!!.right
@@ -125,8 +121,7 @@ object BoundingBoxLayoutSorter {
 
         if (linesWithoutBox.isNotEmpty()) {
             linesWithoutBox.forEach { line ->
-                if (builder.isNotEmpty()) builder.append("
-")
+                if (builder.isNotEmpty()) builder.append("\n")
                 appendLineWords(builder, spans, line, pageIndex)
             }
         }
@@ -242,8 +237,7 @@ object BoundingBoxLayoutSorter {
         orderedWords.forEachIndexed { idx, word ->
             val clean = word.text.trim()
             if (clean.isEmpty()) return@forEachIndexed
-            if (idx > 0 && builder.isNotEmpty() && !builder.endsWith("
-") && !builder.endsWith(" ")) {
+            if (idx > 0 && builder.isNotEmpty() && !builder.endsWith("\n") && !builder.endsWith(" ")) {
                 builder.append(" ")
             }
             val start = builder.length

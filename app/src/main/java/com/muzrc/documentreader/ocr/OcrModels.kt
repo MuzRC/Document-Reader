@@ -132,12 +132,9 @@ data class OcrSessionResult(
         val spans = mutableListOf<HighlightedWordSpan>()
         pages.forEachIndexed { idx, page ->
             if (idx > 0) {
-                builder.append("
-
-")
+                builder.append("\n\n")
             }
-            builder.append("--- Halaman ${idx + 1} ---
-")
+            builder.append("--- Halaman ${idx + 1} ---\n")
             val pageOffset = builder.length
             val pageOut = page.outputFor(mode)
             builder.append(pageOut.text)

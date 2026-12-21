@@ -1,6 +1,6 @@
 # HANDOFF: Document-Reader (Android OCR, PDF Hibrid & BYOK AI)
 
-## 0. Struktur Fail Repositori (Dikemaskini: Fasa 1)
+## 0. Struktur Fail Repositori (Dikemaskini: Fasa 1 — Pembaikan Escape Baris Baharu Kotlin)
 ```
 Document-Reader/
 ├── .github/
@@ -137,12 +137,13 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
   - Ralat YAML, komen Node.js 24, `paths-ignore`, regex Python Langkah 2, `ert{}` Langkah 5, dan laluan APK bercantum Langkah 8/10 telah dibaiki.
   - Struktur projek Android Kotlin + Jetpack Compose + Material 3 (`minSdk 23`, `splits.abi`, dynamic version, tiada `INTERNET`), tema Sistem/Terang/Gelap, palet warna privasi, dan rangka 3 tab (`Utama`, `Dokumen`, `Tetapan`).
   - Pembaikan lint `:app:lintVitalRelease` selesai (buang `domain="cache"` tidak sah dalam `backup_rules.xml` & `data_extraction_rules.xml`).
-- [x] **Fasa 1 — Teras OCR Offline & Imbasan Dokumen** *(Siap dalam pakej zip Fasa 1; menunggu push & pengesahan build GitHub Actions)*
+- [x] **Fasa 1 — Teras OCR Offline & Imbasan Dokumen** *(Pembaikan syntax literal `\n` dalam 3 fail Kotlin siap; menunggu push & pengesahan build GitHub Actions)*
   - Ditambah kebergantungan `com.google.mlkit:text-recognition:16.0.1`, `play-services-mlkit-document-scanner:16.0.0-beta1`, `androidx.exifinterface:exifinterface:1.3.7`, dan `lifecycle-viewmodel-compose:2.8.6`.
   - Kebenaran `INTERNET` & `ACCESS_NETWORK_STATE` disekat secara eksplisit (`tools:node="remove"`) dalam `AndroidManifest.xml` serta dikonfigurasi `FileProvider` (`file_paths.xml`) untuk kamera fallback.
   - Diwujudkan antara muka `OcrEngine`, enjin `MlKitOcrEngine` (v2 bundled), `BoundingBoxLayoutSorter` (`Kolum / Artikel` vs `Jadual / Resit`), `ImageCacheManager` (pembetulan EXIF, crop/putar, auto-bersih cache), dan `DocumentScannerHelper`.
   - Diwujudkan skrin `PreviewCropScreen` (pratonton berbilang halaman, crop interaktif, putar 90°, toggle susunan teks) dan `OcrResultScreen` (paparan hasil OCR, highlight ambar `< 0.70`, tukar susunan langsung, salin teks).
   - Dikemaskini `HomeScreen`, `SettingsScreen`, `DocumentReaderApp`, dan `Screen` untuk menyambungkan imbasan dokumen, galeri, kamera fallback, tetapan susunan lalai, dan pembersih cache.
+  - **Pembaikan Kompilasi Fasa 1:** Dibaiki literal aksara baris baharu (`\n`) yang terpecah dalam `BoundingBoxLayoutSorter.kt`, `OcrModels.kt`, dan `HomeScreen.kt`.
 - [ ] **Fasa 2 — Skrin Pembaca & Penyunting + Semakan BM** *(Dirancang)*
   - 3 sub-tab (`Teks`, `Ringkasan`, `Asal`), highlight `< 0.70` + *bottom sheet* crop asal (nota: perlu simpan imej rujukan sesi semasa secara terkawal sehingga pengguna tutup/padam), cadangan format `RM`/tarikh, eksport `.txt`/`.md`, mod kertas suam.
 - [ ] **Fasa 3 — Pembaca PDF Hibrid (Offline)** *(Dirancang)*
