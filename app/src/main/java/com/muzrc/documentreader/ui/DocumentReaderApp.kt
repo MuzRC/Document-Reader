@@ -1,6 +1,7 @@
 package com.muzrc.documentreader.ui
 
 import android.app.Activity
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
@@ -61,7 +62,9 @@ import com.muzrc.documentreader.ui.screens.OcrResultScreen
 import com.muzrc.documentreader.ui.screens.PreviewCropScreen
 import com.muzrc.documentreader.ui.screens.SettingsScreen
 import com.muzrc.documentreader.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -99,6 +102,10 @@ fun DocumentReaderApp(
 
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var appendToPreview by remember { mutableStateOf(false) }
+    var pendingExportContent by remember { mutableStateOf<String?>(null) }
+    var previousNonWarmTheme by remember {
+        mutableStateOf(if (themeMode == ThemeMode.WARM_PAPER) ThemeMode.SYSTEM else themeMode)
+    }
 
     val showMessage: (String) -> Unit = { msg ->
         scope.launch {
@@ -113,9 +120,10 @@ fun DocumentReaderApp(
         }
     }
 
-    // Auto-bersih fail gambar lama dalam cache semasa aplikasi dibuka
+    // Auto-bersih fail gambar lama (>12 jam) dalam cache semasa aplikasi dibuka
     LaunchedEffect(Unit) {
-        ImageCacheManager.cleanupStaleCache(context)
+        val protected = recentSessions.flatMap { it.cachedImagePaths }.toSet()
+        ImageCacheManager.cleanupStaleCache(context, protectedPaths = protected)
         cacheSizeBytes = ImageCacheManager.getCacheSizeBytes(context)
     }
 
@@ -123,6 +131,50 @@ fun DocumentReaderApp(
         if (currentRoute != Screen.Preview.route) {
             navController.navigate(Screen.Preview.route) {
                 launchSingleTop = true
+            }
+        }
+    }
+
+    // Launcher Eksport .txt (Storage Access Framework — tanpa kebenaran storan tambahan)
+    val exportTxtLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val content = pendingExportContent
+        pendingExportContent = null
+        if (uri == null || content == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(content.toByteArray(Charsets.UTF_8))
+                    } ?: throw IllegalStateException("Tidak dapat menulis ke fail pilihan.")
+                }
+            }.onSuccess {
+                showMessage("Fail .txt berjaya dieksport.")
+            }.onFailure { err ->
+                showMessage("Gagal eksport .txt: ${err.localizedMessage ?: "Ralat"}")
+            }
+        }
+    }
+
+    // Launcher Eksport .md (Markdown)
+    val exportMdLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/markdown")
+    ) { uri ->
+        val content = pendingExportContent
+        pendingExportContent = null
+        if (uri == null || content == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(content.toByteArray(Charsets.UTF_8))
+                    } ?: throw IllegalStateException("Tidak dapat menulis ke fail pilihan.")
+                }
+            }.onSuccess {
+                showMessage("Fail Markdown (.md) berjaya dieksport.")
+            }.onFailure { err ->
+                showMessage("Gagal eksport .md: ${err.localizedMessage ?: "Ralat"}")
             }
         }
     }
@@ -255,19 +307,23 @@ fun DocumentReaderApp(
                 isOcrRunning = true
                 val snapshot = pendingPages.toList()
                 val pageResults = mutableListOf<OcrPageResult>()
-                val pathsToCleanup = mutableSetOf<String>()
+                val redundantSourcePaths = mutableSetOf<String>()
+                val keptPreparedPaths = mutableSetOf<String>()
 
                 val ocrAttempt = runCatching {
                     snapshot.forEachIndexed { idx, pending ->
                         ocrProgressText = "Memproses halaman ${idx + 1} daripada ${snapshot.size}..."
-                        pathsToCleanup.add(pending.imagePath)
                         val (bitmap, preparedFile) = ImageCacheManager.prepareBitmapForOcr(context, pending)
-                        pathsToCleanup.add(preparedFile.absolutePath)
+                        keptPreparedPaths.add(preparedFile.absolutePath)
+                        if (preparedFile.absolutePath != pending.imagePath) {
+                            redundantSourcePaths.add(pending.imagePath)
+                        }
                         try {
+                            // Fasa 2: kekalkan laluan fail rujukan untuk sub-tab Asal & crop < 0.70
                             val result = ocrEngine.recognize(
                                 bitmap = bitmap,
                                 pageIndex = idx,
-                                sourceImagePath = null
+                                sourceImagePath = preparedFile.absolutePath
                             )
                             pageResults.add(result)
                         } finally {
@@ -287,8 +343,13 @@ fun DocumentReaderApp(
                     )
                 }
 
-                // Auto-padam gambar sementara sebaik OCR selesai
-                ImageCacheManager.deleteFiles(pathsToCleanup)
+                // Padam hanya fail mentah yang tidak lagi diperlukan; jika gagal, bersih semua
+                if (ocrAttempt.isSuccess) {
+                    ImageCacheManager.deleteFiles(redundantSourcePaths)
+                } else {
+                    ImageCacheManager.deleteFiles(redundantSourcePaths + keptPreparedPaths)
+                }
+
                 pendingPages.clear()
                 isOcrRunning = false
                 ocrProgressText = ""
@@ -298,7 +359,11 @@ fun DocumentReaderApp(
                     activeSession = session
                     recentSessions.add(0, session)
                     if (recentSessions.size > 15) {
-                        recentSessions.removeAt(recentSessions.lastIndex)
+                        val dropped = recentSessions.removeAt(recentSessions.lastIndex)
+                        scope.launch {
+                            ImageCacheManager.deleteFiles(dropped.cachedImagePaths)
+                            refreshCacheSize()
+                        }
                     }
                     navController.navigate(Screen.Result.route) {
                         popUpTo(Screen.Home.route) { inclusive = false }
@@ -321,7 +386,7 @@ fun DocumentReaderApp(
                         Screen.Documents.route -> "Dokumen"
                         Screen.Settings.route -> "Tetapan & Privasi"
                         Screen.Preview.route -> "Pratonton & Crop"
-                        Screen.Result.route -> "Hasil OCR"
+                        Screen.Result.route -> "Pembaca & Penyunting"
                         else -> "Document-Reader"
                     }
                     Text(
@@ -453,7 +518,12 @@ fun DocumentReaderApp(
                 LaunchedEffect(Unit) { refreshCacheSize() }
                 SettingsScreen(
                     themeMode = themeMode,
-                    onThemeModeChange = onThemeModeChange,
+                    onThemeModeChange = { next ->
+                        if (next != ThemeMode.WARM_PAPER) {
+                            previousNonWarmTheme = next
+                        }
+                        onThemeModeChange(next)
+                    },
                     defaultLayoutMode = defaultLayoutMode,
                     onDefaultLayoutModeChange = {
                         defaultLayoutMode = it
@@ -508,13 +578,56 @@ fun DocumentReaderApp(
             composable(Screen.Result.route) {
                 OcrResultScreen(
                     session = activeSession,
-                    layoutMode = activeLayoutMode,
-                    onLayoutModeChange = { newMode ->
-                        activeLayoutMode = newMode
-                        activeSession = activeSession?.copy(layoutMode = newMode)
+                    themeMode = themeMode,
+                    onToggleWarmPaper = {
+                        if (themeMode == ThemeMode.WARM_PAPER) {
+                            onThemeModeChange(previousNonWarmTheme)
+                        } else {
+                            previousNonWarmTheme = themeMode
+                            onThemeModeChange(ThemeMode.WARM_PAPER)
+                        }
+                    },
+                    onUpdateSession = { updated ->
+                        activeSession = updated
+                        activeLayoutMode = updated.layoutMode
+                        val idx = recentSessions.indexOfFirst { it.id == updated.id }
+                        if (idx >= 0) {
+                            recentSessions[idx] = updated
+                        }
                     },
                     onCopySuccess = showMessage,
-                    onScanAnother = launchDocumentScanner,
+                    onShareText = { title, text ->
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, title)
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        runCatching {
+                            context.startActivity(Intent.createChooser(intent, "Kongsi teks dokumen"))
+                        }.onFailure {
+                            showMessage("Tiada aplikasi ditemui untuk berkongsi teks.")
+                        }
+                    },
+                    onExportTxt = { session ->
+                        pendingExportContent = session.activeText()
+                        exportTxtLauncher.launch(session.suggestedFileName("txt"))
+                    },
+                    onExportMd = { session ->
+                        pendingExportContent = session.exportAsMarkdown()
+                        exportMdLauncher.launch(session.suggestedFileName("md"))
+                    },
+                    onDeleteSession = { session ->
+                        recentSessions.removeAll { it.id == session.id }
+                        if (activeSession?.id == session.id) {
+                            activeSession = null
+                        }
+                        scope.launch {
+                            ImageCacheManager.deleteFiles(session.cachedImagePaths)
+                            refreshCacheSize()
+                        }
+                        showMessage("Dokumen dan imej sementara telah dipadam.")
+                        navController.popBackStack(Screen.Home.route, inclusive = false)
+                    },
                     onDone = { navController.popBackStack(Screen.Home.route, inclusive = false) }
                 )
             }

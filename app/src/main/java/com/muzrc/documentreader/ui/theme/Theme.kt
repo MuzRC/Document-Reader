@@ -14,7 +14,8 @@ import androidx.core.view.WindowCompat
 enum class ThemeMode(val label: String) {
     SYSTEM("Sistem"),
     LIGHT("Terang"),
-    DARK("Gelap")
+    DARK("Gelap"),
+    WARM_PAPER("Kertas Suam")
 }
 
 private val LightColors = lightColorScheme(
@@ -37,6 +38,28 @@ private val LightColors = lightColorScheme(
     surfaceVariant = LightSurfaceVariant,
     onSurfaceVariant = LightOnSurfaceVariant,
     outline = LightOutline
+)
+
+private val WarmPaperColors = lightColorScheme(
+    primary = OfflineTealLight,
+    onPrimary = Color.White,
+    primaryContainer = WarmPaperTealContainer,
+    onPrimaryContainer = OnOfflineTealContainerLight,
+    secondary = LanBlueLight,
+    onSecondary = Color.White,
+    secondaryContainer = LanBlueContainerLight,
+    onSecondaryContainer = Color(0xFF1E3A8A),
+    tertiary = CloudAmberLight,
+    onTertiary = Color.White,
+    tertiaryContainer = WarmPaperAmberContainer,
+    onTertiaryContainer = OnCloudAmberContainerLight,
+    background = WarmPaperBackground,
+    onBackground = WarmPaperOnSurface,
+    surface = WarmPaperSurface,
+    onSurface = WarmPaperOnSurface,
+    surfaceVariant = WarmPaperSurfaceVariant,
+    onSurfaceVariant = WarmPaperOnSurfaceVariant,
+    outline = WarmPaperOutline
 )
 
 private val DarkColors = darkColorScheme(
@@ -66,21 +89,27 @@ fun DocumentReaderTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     content: @Composable () -> Unit
 ) {
-    val useDarkTheme = when (themeMode) {
+    val isDark = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
+        ThemeMode.LIGHT, ThemeMode.WARM_PAPER -> false
         ThemeMode.DARK -> true
     }
 
-    val colorScheme = if (useDarkTheme) DarkColors else LightColors
+    val colorScheme = when (themeMode) {
+        ThemeMode.WARM_PAPER -> WarmPaperColors
+        ThemeMode.DARK -> DarkColors
+        ThemeMode.LIGHT -> LightColors
+        ThemeMode.SYSTEM -> if (isDark) DarkColors else LightColors
+    }
+
     val view = LocalView.current
 
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !useDarkTheme
-                isAppearanceLightNavigationBars = !useDarkTheme
+                isAppearanceLightStatusBars = !isDark
+                isAppearanceLightNavigationBars = !isDark
             }
         }
     }

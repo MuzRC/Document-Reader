@@ -1,54 +1,104 @@
 package com.muzrc.documentreader.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muzrc.documentreader.R
+import com.muzrc.documentreader.ocr.ImageCacheManager
 import com.muzrc.documentreader.ocr.LayoutOrderMode
+import com.muzrc.documentreader.ocr.MalayTextReviewHelper
 import com.muzrc.documentreader.ocr.OcrSessionResult
+import com.muzrc.documentreader.ocr.TextReviewSuggestion
+import com.muzrc.documentreader.ui.components.LowConfidenceBottomSheet
+import com.muzrc.documentreader.ui.theme.ThemeMode
 import java.util.Locale
 
+private enum class ReaderSubTab(val label: String) {
+    TEXT("Teks"),
+    SUMMARY("Ringkasan"),
+    ORIGINAL("Asal")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OcrResultScreen(
     session: OcrSessionResult?,
-    layoutMode: LayoutOrderMode,
-    onLayoutModeChange: (LayoutOrderMode) -> Unit,
+    themeMode: ThemeMode,
+    onToggleWarmPaper: () -> Unit,
+    onUpdateSession: (OcrSessionResult) -> Unit,
     onCopySuccess: (String) -> Unit,
-    onScanAnother: () -> Unit,
+    onShareText: (String, String) -> Unit,
+    onExportTxt: (OcrSessionResult) -> Unit,
+    onExportMd: (OcrSessionResult) -> Unit,
+    onDeleteSession: (OcrSessionResult) -> Unit,
     onDone: () -> Unit
 ) {
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
 
     if (session == null) {
         Column(
@@ -59,7 +109,7 @@ fun OcrResultScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Tiada hasil OCR untuk dipaparkan.",
+                text = "Tiada dokumen aktif untuk dibaca.",
                 style = MaterialTheme.typography.titleMedium
             )
             Spacer(modifier = Modifier.size(12.dp))
@@ -70,24 +120,314 @@ fun OcrResultScreen(
         return
     }
 
-    val formattedOutput = remember(session.id, layoutMode) {
-        session.combinedOutput(layoutMode)
+    var selectedTab by remember(session.id) { mutableStateOf(ReaderSubTab.TEXT) }
+    var isEditMode by remember(session.id) { mutableStateOf(false) }
+    var selectedLowConfIndex by remember(session.id) { mutableStateOf<Int?>(null) }
+    var showBmSuggestions by remember(session.id) { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+
+    val currentOutput = remember(session) { session.currentOutput() }
+    val bmSuggestions = remember(currentOutput.text) {
+        MalayTextReviewHelper.findSuggestions(currentOutput.text)
     }
 
+    Column(modifier = Modifier.fillMaxSize()) {
+        // 3 Sub-tab utama Pembaca & Penyunting: Teks | Ringkasan | Asal
+        TabRow(
+            selectedTabIndex = selectedTab.ordinal,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            ReaderSubTab.entries.forEach { tab ->
+                Tab(
+                    selected = selectedTab == tab,
+                    onClick = { selectedTab = tab },
+                    text = {
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                )
+            }
+        }
+
+        // Kandungan sub-tab
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            when (selectedTab) {
+                ReaderSubTab.TEXT -> {
+                    ReaderTextSubTab(
+                        session = session,
+                        themeMode = themeMode,
+                        isEditMode = isEditMode,
+                        bmSuggestions = bmSuggestions,
+                        showBmSuggestions = showBmSuggestions,
+                        onToggleEditMode = { isEditMode = !isEditMode },
+                        onToggleWarmPaper = onToggleWarmPaper,
+                        onToggleBmSuggestions = { showBmSuggestions = !showBmSuggestions },
+                        onLayoutModeChange = { newMode ->
+                            if (newMode != session.layoutMode) {
+                                onUpdateSession(
+                                    session.copy(
+                                        layoutMode = newMode,
+                                        editedText = null,
+                                        activeLowConfidenceSpans = null
+                                    )
+                                )
+                                isEditMode = false
+                            }
+                        },
+                        onFreeTextChange = { newText ->
+                            onUpdateSession(
+                                session.copy(
+                                    editedText = newText,
+                                    activeLowConfidenceSpans = emptyList()
+                                )
+                            )
+                        },
+                        onResetToOcr = {
+                            onUpdateSession(
+                                session.copy(
+                                    editedText = null,
+                                    activeLowConfidenceSpans = null
+                                )
+                            )
+                            isEditMode = false
+                            onCopySuccess("Teks dikembalikan ke hasil OCR asal.")
+                        },
+                        onClickLowConfidenceIndex = { idx ->
+                            selectedLowConfIndex = idx
+                        },
+                        onApplySingleSuggestion = { item ->
+                            val updated = session.replaceSpan(
+                                start = item.start,
+                                end = item.end,
+                                replacement = item.suggested,
+                                removeMatchedSpan = true
+                            )
+                            onUpdateSession(updated)
+                            onCopySuccess("Ditukar: ${item.original} -> ${item.suggested}")
+                        },
+                        onApplyAllSuggestions = {
+                            val updated = MalayTextReviewHelper.applyAllSuggestions(session, bmSuggestions)
+                            onUpdateSession(updated)
+                            showBmSuggestions = false
+                            onCopySuccess("${bmSuggestions.size} cadangan format BM telah diterapkan.")
+                        }
+                    )
+                }
+
+                ReaderSubTab.SUMMARY -> {
+                    ReaderSummarySubTab(session = session)
+                }
+
+                ReaderSubTab.ORIGINAL -> {
+                    ReaderOriginalSubTab(session = session)
+                }
+            }
+        }
+
+        // Bar tindakan melekat bawah: Salin | Kongsi | Eksport | Padam
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 3.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StickyActionItem(
+                    label = "Salin",
+                    iconRes = R.drawable.ic_copy,
+                    enabled = currentOutput.text.isNotBlank(),
+                    tint = MaterialTheme.colorScheme.primary,
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText(session.title, currentOutput.text))
+                        onCopySuccess("Teks disalin ke papan keratan.")
+                    }
+                )
+                StickyActionItem(
+                    label = "Kongsi",
+                    iconRes = R.drawable.ic_share,
+                    enabled = currentOutput.text.isNotBlank(),
+                    tint = MaterialTheme.colorScheme.primary,
+                    onClick = { onShareText(session.title, currentOutput.text) }
+                )
+                StickyActionItem(
+                    label = "Eksport",
+                    iconRes = R.drawable.ic_export,
+                    enabled = currentOutput.text.isNotBlank(),
+                    tint = MaterialTheme.colorScheme.primary,
+                    onClick = { showExportSheet = true }
+                )
+                StickyActionItem(
+                    label = "Padam",
+                    iconRes = R.drawable.ic_delete,
+                    enabled = true,
+                    tint = MaterialTheme.colorScheme.error,
+                    onClick = { showDeleteDialog = true }
+                )
+            }
+        }
+    }
+
+    // Bottom Sheet semakan perkataan keyakinan rendah (< 0.70) bersama potongan crop gambar asal
+    val activeIdx = selectedLowConfIndex
+    val spans = currentOutput.lowConfidenceSpans
+    if (activeIdx != null && activeIdx in spans.indices) {
+        val targetSpan = spans[activeIdx]
+        val sourcePage = session.pages.getOrNull(targetSpan.pageIndex)
+        LowConfidenceBottomSheet(
+            span = targetSpan,
+            currentIndex = activeIdx,
+            totalCount = spans.size,
+            page = sourcePage,
+            onApplyReplacement = { replacement ->
+                val updated = session.replaceSpan(
+                    start = targetSpan.start,
+                    end = targetSpan.end,
+                    replacement = replacement,
+                    removeMatchedSpan = true
+                )
+                onUpdateSession(updated)
+                val remaining = updated.currentOutput().lowConfidenceSpans
+                selectedLowConfIndex = when {
+                    remaining.isEmpty() -> null
+                    activeIdx < remaining.size -> activeIdx
+                    else -> remaining.lastIndex
+                }
+            },
+            onNavigateIndex = { nextIdx ->
+                if (nextIdx in spans.indices) {
+                    selectedLowConfIndex = nextIdx
+                }
+            },
+            onDismiss = { selectedLowConfIndex = null }
+        )
+    }
+
+    // Bottom Sheet pilihan Eksport .txt / .md
+    if (showExportSheet) {
+        val exportSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showExportSheet = false },
+            sheetState = exportSheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Eksport Dokumen (Offline)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Pilih format fail untuk disimpan terus ke storan telefon anda:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = {
+                        showExportSheet = false
+                        onExportTxt(session)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Simpan sebagai Teks Biasa (.txt)")
+                }
+                OutlinedButton(
+                    onClick = {
+                        showExportSheet = false
+                        onExportMd(session)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Simpan sebagai Markdown (.md) + Metadata")
+                }
+            }
+        }
+    }
+
+    // Dialog pengesahan Padam
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("Padam dokumen ini?") },
+            text = {
+                Text("Teks imbasan dan gambar sementara berkaitan dalam cache akan dipadam daripada sesi semasa.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteDialog = false
+                        onDeleteSession(session)
+                    }
+                ) {
+                    Text("Padam")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ReaderTextSubTab(
+    session: OcrSessionResult,
+    themeMode: ThemeMode,
+    isEditMode: Boolean,
+    bmSuggestions: List<TextReviewSuggestion>,
+    showBmSuggestions: Boolean,
+    onToggleEditMode: () -> Unit,
+    onToggleWarmPaper: () -> Unit,
+    onToggleBmSuggestions: () -> Unit,
+    onLayoutModeChange: (LayoutOrderMode) -> Unit,
+    onFreeTextChange: (String) -> Unit,
+    onResetToOcr: () -> Unit,
+    onClickLowConfidenceIndex: (Int) -> Unit,
+    onApplySingleSuggestion: (TextReviewSuggestion) -> Unit,
+    onApplyAllSuggestions: () -> Unit
+) {
+    val currentOutput = session.currentOutput()
     val amberBg = MaterialTheme.colorScheme.tertiaryContainer
     val amberFg = MaterialTheme.colorScheme.onTertiaryContainer
 
-    val annotatedText = remember(formattedOutput, amberBg, amberFg) {
+    val annotatedText = remember(currentOutput, amberBg, amberFg) {
         buildAnnotatedString {
-            append(formattedOutput.text)
-            formattedOutput.lowConfidenceSpans.forEach { span ->
-                if (span.start >= 0 && span.end <= formattedOutput.text.length && span.start < span.end) {
+            append(currentOutput.text)
+            currentOutput.lowConfidenceSpans.forEachIndexed { idx, span ->
+                if (span.start >= 0 && span.end <= currentOutput.text.length && span.start < span.end) {
                     addStyle(
                         style = SpanStyle(
                             background = amberBg,
                             color = amberFg,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            textDecoration = TextDecoration.Underline
                         ),
+                        start = span.start,
+                        end = span.end
+                    )
+                    addStringAnnotation(
+                        tag = "LOW_CONF_IDX",
+                        annotation = idx.toString(),
                         start = span.start,
                         end = span.end
                     )
@@ -96,98 +436,327 @@ fun OcrResultScreen(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize()
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        // Kad ringkas metadata
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = session.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    val confText = session.averageConfidence?.let {
+                        String.format(Locale.US, "Keyakinan %.0f%%", it * 100f)
+                    } ?: "Keyakinan tiada"
+                    val editTag = if (session.isManuallyEdited) " • Disunting" else ""
+                    Text(
+                        text = "${session.sourceLabel} • ${session.pages.size} hal. • ${session.totalDurationMs} ms • $confText$editTag",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f)
+                    )
+                }
+            }
+        }
+
+        // Bar cip kawalan: Mod Semak/Sunting, Kertas Suam, dan Susunan Bounding Box
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = isEditMode,
+                    onClick = onToggleEditMode,
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_edit),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text(if (isEditMode) "Selesai Sunting" else "Sunting Teks") }
+                )
+
+                FilterChip(
+                    selected = themeMode == ThemeMode.WARM_PAPER,
+                    onClick = onToggleWarmPaper,
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_theme),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text("Kertas Suam") }
+                )
+
+                LayoutOrderMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = session.layoutMode == mode,
+                        onClick = { onLayoutModeChange(mode) },
+                        label = { Text(mode.label) }
+                    )
+                }
+            }
+        }
+
+        // Sepanduk perkataan keyakinan rendah (< 0.70) + butang semak 1 per 1
+        if (currentOutput.lowConfidenceSpans.isNotEmpty() && !isEditMode) {
             item {
-                // Kad Ringkasan Metadata Imbasan
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = session.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        val confText = session.averageConfidence?.let {
-                            String.format(Locale.US, "Keyakinan purata %.0f%%", it * 100f)
-                        } ?: "Keyakinan tidak dilaporkan"
-                        Text(
-                            text = "${session.sourceLabel} • ${session.pages.size} halaman • ${session.totalDurationMs} ms • $confText",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
-                        )
-                    }
-                }
-            }
-
-            item {
-                // Tukar Mod Susunan Bounding Box secara langsung
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Susunan Teks:",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                    ) {
-                        LayoutOrderMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = layoutMode == mode,
-                                onClick = { onLayoutModeChange(mode) },
-                                label = { Text(mode.label) }
-                            )
-                        }
-                    }
-                    Text(
-                        text = layoutMode.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (session.totalLowConfidenceWords > 0) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = "${session.totalLowConfidenceWords} perkataan keyakinan rendah (< 70%) ditanda ambar",
+                                text = "${currentOutput.lowConfidenceSpans.size} perkataan keyakinan rendah (< 70%)",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer
                             )
                             Text(
-                                text = "Teks tidak dibuang. Semak aksara seperti 0/O atau 1/l. Penyunting penuh & potongan crop imej asal akan ditambah pada Fasa 2.",
+                                text = "Ketik mana-mana perkataan ambar untuk lihat potongan gambar asal (semak 0/O & 1/l).",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.9f)
                             )
                         }
+                        OutlinedButton(
+                            onClick = { onClickLowConfidenceIndex(0) }
+                        ) {
+                            Text("Semak")
+                        }
                     }
                 }
             }
+        }
 
+        // Kad Semakan BM (Cadangan Format RM, Tarikh, Bulan BM & 0/O)
+        if (bmSuggestions.isNotEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_fix),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Semakan BM: ${bmSuggestions.size} cadangan RM / tarikh",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            TextButton(onClick = onToggleBmSuggestions) {
+                                Text(if (showBmSuggestions) "Sembunyi" else "Lihat")
+                            }
+                        }
+
+                        if (showBmSuggestions) {
+                            HorizontalDivider()
+                            bmSuggestions.forEach { item ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${item.original}  ->  ${item.suggested}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "${item.category.label} • ${item.reason}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    TextButton(onClick = { onApplySingleSuggestion(item) }) {
+                                        Text("Baiki")
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = onApplyAllSuggestions,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Terapkan Semua (${bmSuggestions.size})")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Kawasan Teks Utama (Mod Semak Interaktif atau Mod Sunting Penuh)
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            ) {
+                if (isEditMode) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = currentOutput.text,
+                            onValueChange = onFreeTextChange,
+                            label = { Text("Penyunting Teks Dokumen") },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 240.dp),
+                            textStyle = MaterialTheme.typography.bodyLarge
+                        )
+                        if (session.isManuallyEdited) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(onClick = onResetToOcr) {
+                                    Text("Set Semula ke Teks OCR Asal")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (currentOutput.text.isBlank()) {
+                        Text(
+                            text = "Tiada teks dapat dikesan pada imej ini. Cuba tingkatkan pencahayaan, putar orientasi, atau crop kawasan teks dengan lebih rapat.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    } else {
+                        var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+                        Text(
+                            text = annotatedText,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            onTextLayout = { textLayoutResult = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pointerInput(annotatedText) {
+                                    detectTapGestures { pos ->
+                                        val layout = textLayoutResult ?: return@detectTapGestures
+                                        val offset = layout.getOffsetForPosition(pos)
+                                        val match = annotatedText
+                                            .getStringAnnotations(
+                                                tag = "LOW_CONF_IDX",
+                                                start = offset,
+                                                end = offset
+                                            )
+                                            .firstOrNull()
+                                        val idx = match?.item?.toIntOrNull()
+                                        if (idx != null) {
+                                            onClickLowConfidenceIndex(idx)
+                                        }
+                                    }
+                                }
+                                .padding(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderSummarySubTab(
+    session: OcrSessionResult
+) {
+    val activeText = session.activeText()
+    val stats = remember(activeText) {
+        MalayTextReviewHelper.computeStats(activeText)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Ringkasan Pantas (100% Offline)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StatTile("Perkataan", stats.wordCount.toString(), Modifier.weight(1f))
+                        StatTile("Baris", stats.lineCount.toString(), Modifier.weight(1f))
+                        StatTile("Bacaan", stats.readingTimeLabel, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        if (stats.detectedAmounts.isNotEmpty() || stats.detectedDates.isNotEmpty()) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -196,22 +765,37 @@ fun OcrResultScreen(
                         containerColor = MaterialTheme.colorScheme.surface
                     )
                 ) {
-                    if (formattedOutput.text.isBlank()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Text(
-                            text = "Tiada teks dapat dikesan pada imej ini. Cuba tingkatkan pencahayaan, putar orientasi, atau crop kawasan teks dengan lebih rapat.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp)
+                            text = "Butiran Penting Dikesan (Offline)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                    } else {
-                        SelectionContainer {
+                        if (stats.detectedAmounts.isNotEmpty()) {
                             Text(
-                                text = annotatedText,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp)
+                                text = "Nilai Mata Wang (RM):",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = stats.detectedAmounts.joinToString("  •  "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (stats.detectedDates.isNotEmpty()) {
+                            Text(
+                                text = "Tarikh Dikesan:",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = stats.detectedDates.joinToString("  •  "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -219,48 +803,239 @@ fun OcrResultScreen(
             }
         }
 
-        // Bar tindakan bawah melekat
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth()
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Ringkasan AI (BYOK) — Fasa 5",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                    Text(
+                        text = "Ringkasan pintar menggunakan kunci API sendiri (Google Gemini & serasi OpenAI / Ollama LAN) bersama Tapis Pantas maklumat sensitif akan diaktifkan pada Fasa 5. Buat masa ini aplikasi kekal 100% tanpa internet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.9f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReaderOriginalSubTab(
+    session: OcrSessionResult
+) {
+    var selectedPageIdx by remember(session.id) { mutableIntStateOf(0) }
+    val page = session.pages.getOrNull(selectedPageIdx)
+
+    var scale by remember(session.id, selectedPageIdx) { mutableFloatStateOf(1f) }
+    var offset by remember(session.id, selectedPageIdx) { mutableStateOf(Offset.Zero) }
+    var bitmap by remember(session.id, selectedPageIdx, page?.sourceImagePath) {
+        mutableStateOf<Bitmap?>(null)
+    }
+    var isLoading by remember(session.id, selectedPageIdx, page?.sourceImagePath) {
+        mutableStateOf(true)
+    }
+
+    LaunchedEffect(page?.sourceImagePath) {
+        isLoading = true
+        val path = page?.sourceImagePath
+        bitmap = if (path != null) {
+            ImageCacheManager.loadPreviewBitmap(filePath = path, maxDimension = 2000)
+        } else {
+            null
+        }
+        isLoading = false
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Pemilih halaman + kawalan zum
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = onScanAnother,
-                    modifier = Modifier.weight(0.45f)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_scan),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                session.pages.forEachIndexed { idx, _ ->
+                    FilterChip(
+                        selected = idx == selectedPageIdx,
+                        onClick = { selectedPageIdx = idx },
+                        label = { Text("Hal. ${idx + 1}") }
                     )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text("Imbas Lagi")
-                }
-
-                Button(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(formattedOutput.text))
-                        onCopySuccess("Teks OCR disalin ke papan keratan.")
-                    },
-                    enabled = formattedOutput.text.isNotBlank(),
-                    modifier = Modifier.weight(0.55f)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_copy),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text("Salin Teks")
                 }
             }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        scale = (scale - 0.5f).coerceIn(1f, 4f)
+                        if (scale <= 1.01f) offset = Offset.Zero
+                    },
+                    enabled = scale > 1f
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_zoom_out),
+                        contentDescription = "Zum keluar"
+                    )
+                }
+                Text(
+                    text = "${(scale * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                IconButton(
+                    onClick = { scale = (scale + 0.5f).coerceIn(1f, 4f) },
+                    enabled = scale < 4f
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_zoom_in),
+                        contentDescription = "Zum masuk"
+                    )
+                }
+            }
+        }
+
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clipToBounds(),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(selectedPageIdx) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                            scale = nextScale
+                            offset = if (nextScale <= 1.01f) {
+                                Offset.Zero
+                            } else {
+                                Offset(offset.x + pan.x, offset.y + pan.y)
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                val bmp = bitmap
+                when {
+                    isLoading -> CircularProgressIndicator()
+                    bmp == null -> {
+                        Text(
+                            text = "Imej asal sementara tidak tersedia (mungkin telah dibersihkan daripada cache).",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(20.dp)
+                        )
+                    }
+                    else -> {
+                        Image(
+                            bitmap = remember(bmp) { bmp.asImageBitmap() },
+                            contentDescription = "Imej asal dokumen",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(
+                                    scaleX = scale,
+                                    scaleY = scale,
+                                    translationX = offset.x,
+                                    translationY = offset.y
+                                )
+                        )
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = "Cubit untuk zum atau guna butang zum di atas. Imej sementara disimpan dalam cache tempatan dan dipadam apabila dokumen dipadam atau cache dibersihkan.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun StickyActionItem(
+    label: String,
+    iconRes: Int,
+    enabled: Boolean,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    val activeTint = if (enabled) tint else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = label,
+                tint = activeTint,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = activeTint
+            )
         }
     }
 }

@@ -3,8 +3,11 @@ package com.muzrc.documentreader.ocr
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
 import android.graphics.Matrix
+import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
@@ -18,7 +21,8 @@ import kotlin.math.roundToInt
 
 /**
  * Mengurus gambar sementara OCR di dalam cache aplikasi secara selamat,
- * membetulkan orientasi EXIF, memotong/memutar imej, dan auto-bersih cache lama.
+ * membetulkan orientasi EXIF, memotong/memutar imej, memotong potongan perkataan
+ * untuk semakan keyakinan rendah (< 0.70), dan auto-bersih cache lama.
  */
 object ImageCacheManager {
 
@@ -44,10 +48,6 @@ object ImageCacheManager {
         return file to uri
     }
 
-    /**
-     * Salin imej daripada URI galeri atau Document Scanner ke cache tempatan
-     * dengan orientasi EXIF dibetulkan dan resolusi selamat untuk OCR.
-     */
     suspend fun importUriToCache(
         context: Context,
         uri: Uri,
@@ -87,9 +87,6 @@ object ImageCacheManager {
         outFile
     }
 
-    /**
-     * Normalkan fail gambar kamera sedia ada (betulkan orientasi EXIF & saiz).
-     */
     suspend fun normalizeCachedFile(
         context: Context,
         file: File,
@@ -130,7 +127,7 @@ object ImageCacheManager {
     suspend fun loadPreviewBitmap(
         filePath: String,
         rotationDegrees: Int = 0,
-        maxDimension: Int = 1400
+        maxDimension: Int = 1600
     ): Bitmap? = withContext(Dispatchers.IO) {
         val file = File(filePath)
         if (!file.exists()) return@withContext null
@@ -153,9 +150,96 @@ object ImageCacheManager {
     }
 
     /**
-     * Sediakan bitmap akhir untuk OCR dengan putaran dan crop asas diterapkan,
-     * serta simpan salinan sementara untuk rujukan semakan.
+     * Potong kawasan sekitar perkataan keyakinan rendah (< 0.70) daripada imej asal
+     * untuk semakan visual aksara mengelirukan (contoh 0/O dan 1/l).
      */
+    suspend fun cropWordSnippet(
+        imagePath: String,
+        boundingBox: BoundingRect,
+        expectedImageWidth: Int,
+        expectedImageHeight: Int
+    ): WordCropPreview? = withContext(Dispatchers.IO) {
+        val file = File(imagePath)
+        if (!file.exists()) return@withContext null
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val fileW = bounds.outWidth
+        val fileH = bounds.outHeight
+        if (fileW <= 0 || fileH <= 0) return@withContext null
+
+        val scaleX = if (expectedImageWidth > 0) fileW.toFloat() / expectedImageWidth.toFloat() else 1f
+        val scaleY = if (expectedImageHeight > 0) fileH.toFloat() / expectedImageHeight.toFloat() else 1f
+
+        val targetLeft = (boundingBox.left * scaleX).roundToInt().coerceIn(0, fileW - 1)
+        val targetTop = (boundingBox.top * scaleY).roundToInt().coerceIn(0, fileH - 1)
+        val targetRight = (boundingBox.right * scaleX).roundToInt().coerceIn(targetLeft + 1, fileW)
+        val targetBottom = (boundingBox.bottom * scaleY).roundToInt().coerceIn(targetTop + 1, fileH)
+
+        val boxW = (targetRight - targetLeft).coerceAtLeast(1)
+        val boxH = (targetBottom - targetTop).coerceAtLeast(1)
+
+        val padX = max((boxW * 0.65f).roundToInt(), 56)
+        val padY = max((boxH * 1.15f).roundToInt(), 42)
+
+        val cropLeft = (targetLeft - padX).coerceAtLeast(0)
+        val cropTop = (targetTop - padY).coerceAtLeast(0)
+        val cropRight = (targetRight + padX).coerceAtMost(fileW)
+        val cropBottom = (targetBottom + padY).coerceAtMost(fileH)
+
+        val cropRect = Rect(cropLeft, cropTop, cropRight, cropBottom)
+        if (cropRect.width() <= 0 || cropRect.height() <= 0) return@withContext null
+
+        val croppedBitmap = decodeRegionSafely(file.absolutePath, cropRect) ?: return@withContext null
+
+        val cw = cropRect.width().toFloat().coerceAtLeast(1f)
+        val ch = cropRect.height().toFloat().coerceAtLeast(1f)
+
+        WordCropPreview(
+            bitmap = croppedBitmap,
+            targetLeftFraction = ((targetLeft - cropLeft) / cw).coerceIn(0f, 1f),
+            targetTopFraction = ((targetTop - cropTop) / ch).coerceIn(0f, 1f),
+            targetRightFraction = ((targetRight - cropLeft) / cw).coerceIn(0f, 1f),
+            targetBottomFraction = ((targetBottom - cropTop) / ch).coerceIn(0f, 1f)
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun decodeRegionSafely(filePath: String, region: Rect): Bitmap? {
+        val regionResult = runCatching {
+            val decoder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                BitmapRegionDecoder.newInstance(filePath)
+            } else {
+                BitmapRegionDecoder.newInstance(filePath, false)
+            }
+            try {
+                decoder.decodeRegion(
+                    region,
+                    BitmapFactory.Options().apply {
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                )
+            } finally {
+                decoder.recycle()
+            }
+        }.getOrNull()
+
+        if (regionResult != null) return regionResult
+
+        return runCatching {
+            val full = BitmapFactory.decodeFile(filePath) ?: return@runCatching null
+            try {
+                val safeLeft = region.left.coerceIn(0, full.width - 1)
+                val safeTop = region.top.coerceIn(0, full.height - 1)
+                val safeW = region.width().coerceIn(1, full.width - safeLeft)
+                val safeH = region.height().coerceIn(1, full.height - safeTop)
+                Bitmap.createBitmap(full, safeLeft, safeTop, safeW, safeH)
+            } finally {
+                if (!full.isRecycled) full.recycle()
+            }
+        }.getOrNull()
+    }
+
     suspend fun prepareBitmapForOcr(
         context: Context,
         page: PendingScanPage

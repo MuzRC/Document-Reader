@@ -1,6 +1,7 @@
 package com.muzrc.documentreader.ui.screens
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -55,13 +57,16 @@ fun SettingsScreen(
                 accentColor = MaterialTheme.colorScheme.primary
             ) {
                 Text(
-                    text = "Pilih tema paparan aplikasi:",
+                    text = "Pilih tema paparan (termasuk Mod Kertas Suam untuk bacaan panjang):",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 8.dp)
                 ) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
@@ -86,8 +91,8 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 SettingRowItem(
-                    label = "Ambang Keyakinan Rendah",
-                    value = "< 0.70 (highlight ambar lembut, teks tidak dibuang)"
+                    label = "Semakan Keyakinan & Format BM",
+                    value = "Tanda ambar < 0.70 + potongan gambar asal + cadangan RM/tarikh"
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 Text(
@@ -97,7 +102,10 @@ fun SettingsScreen(
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 6.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 6.dp)
                 ) {
                     LayoutOrderMode.entries.forEach { mode ->
                         FilterChip(
@@ -169,7 +177,7 @@ fun SettingsScreen(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 SettingRowItem(
                     label = "Cache Gambar Sementara OCR",
-                    value = "${ImageCacheManager.formatBytes(cacheSizeBytes)} (auto-bersih gambar lama aktif)"
+                    value = "${ImageCacheManager.formatBytes(cacheSizeBytes)} (untuk rujukan tab Asal & semakan crop)"
                 )
                 OutlinedButton(
                     onClick = onClearCacheClick,

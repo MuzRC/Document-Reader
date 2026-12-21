@@ -61,7 +61,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = "Teras OCR offline ML Kit v2 bundled sedia digunakan. Semua imbasan diproses 100% dalam peranti anda.",
+                        text = "OCR offline ML Kit v2 bersama Pembaca, Penyunting & Semakan BM sedia digunakan. Semua proses berjalan 100% dalam peranti anda.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
                     )
@@ -177,7 +177,7 @@ fun HomeScreen(
             }
         } else {
             items(recentSessions, key = { it.id }) { session ->
-                val preview = session.combinedOutput().text
+                val preview = session.activeText()
                     .replace('\n', ' ')
                     .ifBlank { "(Tiada teks dikesan)" }
                 Card(

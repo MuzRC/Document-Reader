@@ -1,5 +1,8 @@
 package com.muzrc.documentreader.ocr
 
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 const val LOW_CONFIDENCE_THRESHOLD = 0.70f
@@ -81,6 +84,14 @@ data class FormattedOcrOutput(
     val lowConfidenceSpans: List<HighlightedWordSpan>
 )
 
+data class WordCropPreview(
+    val bitmap: android.graphics.Bitmap,
+    val targetLeftFraction: Float,
+    val targetTopFraction: Float,
+    val targetRightFraction: Float,
+    val targetBottomFraction: Float
+)
+
 data class OcrPageResult(
     val pageIndex: Int,
     val sourceImagePath: String?,
@@ -110,10 +121,15 @@ data class OcrSessionResult(
     val engineName: String,
     val pages: List<OcrPageResult>,
     val layoutMode: LayoutOrderMode,
+    val editedText: String? = null,
+    val activeLowConfidenceSpans: List<HighlightedWordSpan>? = null,
     val createdAtMillis: Long = System.currentTimeMillis()
 ) {
+    val isManuallyEdited: Boolean
+        get() = editedText != null
+
     val totalLowConfidenceWords: Int
-        get() = pages.sumOf { it.lowConfidenceWords.size }
+        get() = currentOutput().lowConfidenceSpans.size
 
     val totalDurationMs: Long
         get() = pages.sumOf { it.durationMs }
@@ -123,6 +139,9 @@ data class OcrSessionResult(
             val valid = pages.mapNotNull { it.averageConfidence }
             return if (valid.isEmpty()) null else valid.average().toFloat()
         }
+
+    val cachedImagePaths: List<String>
+        get() = pages.mapNotNull { it.sourceImagePath }.distinct()
 
     fun combinedOutput(mode: LayoutOrderMode = layoutMode): FormattedOcrOutput {
         if (pages.isEmpty()) return FormattedOcrOutput("", emptyList())
@@ -151,5 +170,84 @@ data class OcrSessionResult(
             text = builder.toString(),
             lowConfidenceSpans = spans
         )
+    }
+
+    /**
+     * Mengembalikan teks aktif (sama ada hasil suntingan pengguna atau hasil OCR susunan aktif)
+     * bersama senarai span perkataan keyakinan rendah yang masih selari.
+     */
+    fun currentOutput(): FormattedOcrOutput {
+        val base = combinedOutput(layoutMode)
+        val custom = editedText ?: return base
+        val spans = activeLowConfidenceSpans.orEmpty().filter {
+            it.start >= 0 && it.end <= custom.length && it.start < it.end
+        }
+        return FormattedOcrOutput(text = custom, lowConfidenceSpans = spans)
+    }
+
+    fun activeText(): String = currentOutput().text
+
+    /**
+     * Ganti satu span teks (contoh hasil semakan bottom sheet atau Semakan BM)
+     * sambil menyelaras semula offset span lain supaya highlight tidak lari.
+     */
+    fun replaceSpan(
+        start: Int,
+        end: Int,
+        replacement: String,
+        removeMatchedSpan: Boolean = true
+    ): OcrSessionResult {
+        val current = currentOutput()
+        if (start < 0 || end > current.text.length || start > end) return this
+
+        val newText = buildString(current.text.length - (end - start) + replacement.length) {
+            append(current.text, 0, start)
+            append(replacement)
+            append(current.text, end, current.text.length)
+        }
+        val delta = replacement.length - (end - start)
+
+        val updatedSpans = current.lowConfidenceSpans.mapNotNull { span ->
+            when {
+                span.end <= start -> span
+                span.start >= end -> span.copy(
+                    start = span.start + delta,
+                    end = span.end + delta
+                )
+                else -> {
+                    if (removeMatchedSpan) null else span
+                }
+            }
+        }
+
+        return copy(
+            editedText = newText,
+            activeLowConfidenceSpans = updatedSpans
+        )
+    }
+
+    fun exportAsMarkdown(): String {
+        val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+            .format(Date(createdAtMillis))
+        val confStr = averageConfidence?.let {
+            String.format(Locale.US, "%.0f%%", it * 100f)
+        } ?: "Tidak tersedia"
+
+        return buildString {
+            append("# ").append(title).append("\n\n")
+            append("- **Sumber:** ").append(sourceLabel).append("\n")
+            append("- **Enjin OCR:** ").append(engineName).append("\n")
+            append("- **Halaman:** ").append(pages.size).append("\n")
+            append("- **Susunan:** ").append(layoutMode.label).append("\n")
+            append("- **Keyakinan Purata:** ").append(confStr).append("\n")
+            append("- **Tarikh Imbasan:** ").append(dateStr).append("\n\n")
+            append("---\n\n")
+            append(activeText().trim()).append("\n")
+        }
+    }
+
+    fun suggestedFileName(extension: String): String {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date(createdAtMillis))
+        return "DocumentReader_${stamp}.$extension"
     }
 }
