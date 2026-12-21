@@ -1,1 +1,45 @@
+# HANDOFF: Document-Reader (Offline Android OCR & Document Scanner)
 
+## 1. Profil Repositori & Projek
+- **Nama Aplikasi:** Document-Reader
+- **Repositori GitHub:** `MuzRC/Document-Reader` (`https://github.com/MuzRC/Document-Reader`)
+- **Branch Utama:** `main`
+- **Deskripsi:** Offline Android document reader & OCR app for private, on-device text scanning and extraction from images and camera captures without internet.
+- **Sasaran Platform:** Android (Split ABI: `arm64-v8a` & `armeabi-v7a`)
+
+## 2. Konfigurasi CI/CD & GitHub Secrets
+Fail workflow terletak di `.github/workflows/build.yml` dan telah disepadukan dengan 5 Repository Secrets berikut:
+- `GEMINI_API_KEY` (Untuk menjana release notes Bahasa Melayu secara automatik via Gemini 3.5 Flash Lite)
+- `KEYSTORE_BASE64` (Fail keystore release dalam format base64)
+- `KEY_ALIAS`
+- `STORE_PASSWORD`
+- `KEY_PASSWORD`
+
+**Nota Penting Build:**
+- **Java JDK:** 21 (Zulu)
+- **Gradle:** 8.9 (`gradle/actions/setup-gradle@v4`)
+- **Node.js:** Force Node.js 24 (`FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true`)
+- **Penamaan APK Akhir:**
+  - `Document-Reader-v{VERSION}-arm64-v8a-signed.apk`
+  - `Document-Reader-v{VERSION}-armeabi-v7a-signed.apk`
+- **Auto-Versioning:** Berdasarkan jumlah commit (`TOTAL_COMMITS`), dengan rollover automatik pada >=100 (`1.0.99` -> `1.1.0`).
+- **Auto-Update Metadata:** Fail `version.json` dikemaskini secara automatik oleh GitHub Actions bot dengan `[skip ci]`.
+
+## 3. Seni Bina & Arahan Pembangunan Aplikasi
+Setiap agen/pembangun yang menyambung projek ini MESTI mematuhi peraturan berikut:
+1. **100% On-Device / Offline OCR:** Semua pemprosesan imbasan dokumen dan pengecaman teks (OCR) wajib berjalan secara tempatan pada peranti tanpa memerlukan sambungan internet. Disyorkan menggunakan **Google ML Kit Text Recognition v2** dan **ML Kit Document Scanner API**.
+2. **Penambahbaikan Ketepatan OCR:**
+   - Guna *Document Scanner* untuk auto-crop, *deskew* (ratakan kertas senget), dan buang bayang sebelum OCR.
+   - Susun hasil teks berdasarkan koordinat `Bounding Box` (paksi-Y atas ke bawah, paksi-X kiri ke kanan) untuk mengelakkan baris jadual/kolum bercampur.
+   - Tapis/tandakan perkataan dengan skor keyakinan (`Confidence Score`) rendah (contohnya `< 0.70`) supaya pengguna boleh semak.
+3. **Wajib Sokong Split ABI:** Dalam `app/build.gradle` / `app/build.gradle.kts`, pastikan konfigurasi `splits.abi` diaktifkan untuk menjana kedua-dua APK: `arm64-v8a` dan `armeabi-v7a` supaya langkah 7 dalam `build.yml` lulus tanpa ralat.
+4. **Terima Parameter Versi Dinamik:** `build.gradle` mesti membaca `-PversionCode` dan `-PversionName` daripada arahan Gradle yang dihantar oleh `build.yml`.
+5. **Pengurusan Commit & CI/CD:**
+   - Jangan ubah `build.yml` atau padam `handoff.txt` tanpa arahan.
+   - Tambah `[skip ci]` pada mesej commit jika hanya mengemaskini dokumentasi atau fail yang tidak memerlukan build APK baharu.
+6. **Bahasa Antaramuka & Nota:** Gunakan Bahasa Melayu yang ringkas dan jelas untuk release notes dan teks bantuan pengguna.
+
+## 4. Senarai Semak Awal (Sebelum Build Pertama)
+- [ ] Letakkan `build.yml` di `.github/workflows/build.yml`
+- [ ] Letakkan `handoff.txt` di root repositori
+- [ ] Inisialisasi struktur projek Android (`settings.gradle`, `build.gradle`, `app/build.gradle`, dsb.) dengan sokongan ABI split `arm64-v8a` dan `armeabi-v7a`
