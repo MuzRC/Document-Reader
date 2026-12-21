@@ -125,27 +125,37 @@ data class OcrSessionResult(
     val layoutMode: LayoutOrderMode,
     val editedText: String? = null,
     val activeLowConfidenceSpans: List<HighlightedWordSpan>? = null,
+    val summaryText: String? = null,
+    val isSavedInHistory: Boolean = false,
+    val storedPageCount: Int? = null,
+    val storedHybridBreakdown: String? = null,
+    val storedAverageConfidence: Float? = null,
+    val storedDurationMs: Long? = null,
     val createdAtMillis: Long = System.currentTimeMillis()
 ) {
     val isManuallyEdited: Boolean
         get() = editedText != null
 
+    val displayPageCount: Int
+        get() = (storedPageCount ?: pages.size).coerceAtLeast(1)
+
     val totalLowConfidenceWords: Int
         get() = currentOutput().lowConfidenceSpans.size
 
     val totalDurationMs: Long
-        get() = pages.sumOf { it.durationMs }
+        get() = storedDurationMs ?: pages.sumOf { it.durationMs }
 
     val averageConfidence: Float?
         get() {
             val valid = pages.mapNotNull { it.averageConfidence }
-            return if (valid.isEmpty()) null else valid.average().toFloat()
+            return if (valid.isNotEmpty()) valid.average().toFloat() else storedAverageConfidence
         }
 
     val cachedImagePaths: List<String>
         get() = pages.mapNotNull { it.sourceImagePath }.distinct()
 
     fun hybridBreakdownLabel(): String? {
+        if (!storedHybridBreakdown.isNullOrBlank()) return storedHybridBreakdown
         val digitalCount = pages.count { it.extractionMethodLabel.contains("Teks Asli", ignoreCase = true) }
         val ocrCount = pages.count { it.extractionMethodLabel.contains("OCR", ignoreCase = true) }
         return when {
@@ -252,13 +262,17 @@ data class OcrSessionResult(
             append("# ").append(title).append("\n\n")
             append("- **Sumber:** ").append(sourceLabel).append("\n")
             append("- **Enjin:** ").append(engineName).append("\n")
-            append("- **Halaman:** ").append(pages.size).append("\n")
+            append("- **Halaman:** ").append(displayPageCount).append("\n")
             hybridBreakdownLabel()?.let { breakdown ->
                 append("- **Pecahan Hibrid:** ").append(breakdown).append("\n")
             }
             append("- **Susunan:** ").append(layoutMode.label).append("\n")
             append("- **Keyakinan Purata:** ").append(confStr).append("\n")
             append("- **Tarikh Imbasan:** ").append(dateStr).append("\n\n")
+            if (!summaryText.isNullOrBlank()) {
+                append("## Ringkasan\n\n")
+                append(summaryText.trim()).append("\n\n")
+            }
             append("---\n\n")
             append(activeText().trim()).append("\n")
         }

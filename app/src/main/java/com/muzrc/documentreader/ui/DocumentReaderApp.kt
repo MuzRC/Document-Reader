@@ -27,9 +27,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,9 +48,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.muzrc.documentreader.R
+import com.muzrc.documentreader.data.local.DocumentEntity
+import com.muzrc.documentreader.data.local.DocumentRepository
+import com.muzrc.documentreader.data.local.PrivacyPreferences
 import com.muzrc.documentreader.ocr.DocumentScannerHelper
 import com.muzrc.documentreader.ocr.ImageCacheManager
-import com.muzrc.documentreader.ocr.LayoutOrderMode
 import com.muzrc.documentreader.ocr.MlKitOcrEngine
 import com.muzrc.documentreader.ocr.OcrEngine
 import com.muzrc.documentreader.ocr.OcrPageResult
@@ -90,14 +94,27 @@ fun DocumentReaderApp(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: Screen.Home.route
 
+    val repository = remember(context) { DocumentRepository(context.applicationContext) }
+    val privacyPrefs = remember(context) { PrivacyPreferences(context.applicationContext) }
+
     val ocrEngine: OcrEngine = remember { MlKitOcrEngine() }
     DisposableEffect(ocrEngine) {
         onDispose { ocrEngine.close() }
     }
 
-    var defaultLayoutMode by remember { mutableStateOf(LayoutOrderMode.COLUMN_ARTICLE) }
-    var activeLayoutMode by remember { mutableStateOf(LayoutOrderMode.COLUMN_ARTICLE) }
+    // Aliran data sejarah Room DB (Fasa 4)
+    val allDocuments by repository.observeAll().collectAsState(initial = emptyList())
+    val recentDocuments by repository.observeRecent(limit = 5).collectAsState(initial = emptyList())
+    val savedDocumentCount by repository.observeCount().collectAsState(initial = 0)
+
+    // Keutamaan Privasi & Bacaan
+    var defaultLayoutMode by remember { mutableStateOf(privacyPrefs.getDefaultLayoutMode()) }
+    var activeLayoutMode by remember { mutableStateOf(defaultLayoutMode) }
+    var dontSaveHistory by remember { mutableStateOf(privacyPrefs.isDontSaveHistoryEnabled()) }
+    var autoDeleteTempImages by remember { mutableStateOf(privacyPrefs.isAutoDeleteTempImagesEnabled()) }
+
     var cacheSizeBytes by remember { mutableLongStateOf(0L) }
+    var databaseSizeBytes by remember { mutableLongStateOf(0L) }
 
     val pendingPages = remember { mutableStateListOf<PendingScanPage>() }
     var pendingSourceLabel by remember { mutableStateOf("Imbasan Dokumen") }
@@ -112,7 +129,9 @@ fun DocumentReaderApp(
     var pdfProgress by remember { mutableStateOf<PdfPageProgress?>(null) }
     var pdfProcessingJob by remember { mutableStateOf<Job?>(null) }
 
-    val recentSessions = remember { mutableStateListOf<OcrSessionResult>() }
+    // Cache sesi dalam memori bagi mengekalkan bounding box (<0.70) sepanjang sesi berjalan
+    val liveSessionsById = remember { mutableStateMapOf<String, OcrSessionResult>() }
+    var ephemeralSession by remember { mutableStateOf<OcrSessionResult?>(null) }
     var activeSession by remember { mutableStateOf<OcrSessionResult?>(null) }
 
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
@@ -129,9 +148,10 @@ fun DocumentReaderApp(
         }
     }
 
-    val refreshCacheSize: () -> Unit = {
+    val refreshStorageStats: () -> Unit = {
         scope.launch {
             cacheSizeBytes = ImageCacheManager.getCacheSizeBytes(context)
+            databaseSizeBytes = repository.getDatabaseSizeBytes()
         }
     }
 
@@ -143,16 +163,66 @@ fun DocumentReaderApp(
         if (oldPath != null) {
             scope.launch {
                 ImageCacheManager.deleteFiles(listOf(oldPath))
-                refreshCacheSize()
+                refreshStorageStats()
             }
         }
     }
 
-    // Auto-bersih fail gambar/PDF lama (>12 jam) dalam cache semasa aplikasi dibuka
+    val finalizeAndOpenSession: (OcrSessionResult) -> Unit = { rawSession ->
+        scope.launch {
+            var finalSession = rawSession
+
+            // Jika suis Auto-Padam Gambar Sementara aktif, padam terus fail cache sebaik teks siap
+            if (autoDeleteTempImages && finalSession.cachedImagePaths.isNotEmpty()) {
+                ImageCacheManager.deleteFiles(finalSession.cachedImagePaths)
+                finalSession = finalSession.copy(
+                    pages = finalSession.pages.map { it.copy(sourceImagePath = null) }
+                )
+            }
+
+            if (dontSaveHistory) {
+                finalSession = finalSession.copy(isSavedInHistory = false)
+                ephemeralSession = finalSession
+            } else {
+                finalSession = finalSession.copy(isSavedInHistory = true)
+                repository.saveSession(finalSession)
+                liveSessionsById[finalSession.id] = finalSession
+            }
+
+            activeSession = finalSession
+            refreshStorageStats()
+
+            navController.navigate(Screen.Result.route) {
+                popUpTo(Screen.Home.route) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    }
+
+    val openSavedDocument: (DocumentEntity) -> Unit = { entity ->
+        val cachedLive = liveSessionsById[entity.id]
+        val session = if (cachedLive != null) {
+            cachedLive.copy(
+                title = entity.title,
+                summaryText = entity.summaryText,
+                isSavedInHistory = true
+            )
+        } else {
+            repository.entityToSession(entity)
+        }
+        activeSession = session
+        activeLayoutMode = session.layoutMode
+        navController.navigate(Screen.Result.route) {
+            launchSingleTop = true
+        }
+    }
+
+    // Auto-bersih fail gambar/PDF sementara yang lama (>12 jam) & tidak lagi dirujuk Room DB
     LaunchedEffect(Unit) {
-        val protected = recentSessions.flatMap { it.cachedImagePaths }.toSet()
+        val protected = repository.getProtectedCachePaths()
         ImageCacheManager.cleanupStaleCache(context, protectedPaths = protected)
         cacheSizeBytes = ImageCacheManager.getCacheSizeBytes(context)
+        databaseSizeBytes = repository.getDatabaseSizeBytes()
     }
 
     val navigateToPreview: () -> Unit = {
@@ -207,7 +277,7 @@ fun DocumentReaderApp(
         }
     }
 
-    // Launcher Pilih Fail PDF (Fasa 3 — Storage Access Framework)
+    // Launcher Pilih Fail PDF (Fasa 3)
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -233,7 +303,7 @@ fun DocumentReaderApp(
                 pdfInspection = info
                 pdfPasswordError = null
                 isInspectingPdf = false
-                refreshCacheSize()
+                refreshStorageStats()
             }.onFailure { err ->
                 isInspectingPdf = false
                 showMessage(err.localizedMessage ?: "Gagal membuka fail PDF.")
@@ -303,37 +373,21 @@ fun DocumentReaderApp(
                         onProgress = { prog -> pdfProgress = prog }
                     )
 
-                    // Padam salinan .pdf sementara selepas teks & pratonton halaman siap
                     clearCurrentPdfInspection()
                     isPdfProcessing = false
                     pdfProcessingJob = null
-                    refreshCacheSize()
-
-                    activeSession = session
-                    recentSessions.add(0, session)
-                    if (recentSessions.size > 15) {
-                        val dropped = recentSessions.removeAt(recentSessions.lastIndex)
-                        scope.launch {
-                            ImageCacheManager.deleteFiles(dropped.cachedImagePaths)
-                            refreshCacheSize()
-                        }
-                    }
-
-                    navController.navigate(Screen.Result.route) {
-                        popUpTo(Screen.Home.route) { inclusive = false }
-                        launchSingleTop = true
-                    }
+                    finalizeAndOpenSession(session)
                 } catch (_: CancellationException) {
                     isPdfProcessing = false
                     pdfProgress = null
                     pdfProcessingJob = null
-                    refreshCacheSize()
+                    refreshStorageStats()
                     showMessage("Pemprosesan PDF dibatalkan.")
                 } catch (t: Throwable) {
                     isPdfProcessing = false
                     pdfProgress = null
                     pdfProcessingJob = null
-                    refreshCacheSize()
+                    refreshStorageStats()
                     showMessage("Gagal memproses PDF: ${t.localizedMessage ?: "Sila cuba lagi."}")
                 }
             }
@@ -365,7 +419,7 @@ fun DocumentReaderApp(
                     activeLayoutMode = defaultLayoutMode
                 }
                 pendingPages.add(PendingScanPage(imagePath = normalized.absolutePath))
-                refreshCacheSize()
+                refreshStorageStats()
                 navigateToPreview()
             }.onFailure { err ->
                 showMessage("Gagal memproses foto kamera: ${err.localizedMessage ?: "Ralat tidak diketahui"}")
@@ -407,7 +461,7 @@ fun DocumentReaderApp(
                 }
                 pendingSourceLabel = "Pengimbas Dokumen"
                 activeLayoutMode = defaultLayoutMode
-                refreshCacheSize()
+                refreshStorageStats()
                 navigateToPreview()
             }.onFailure { err ->
                 showMessage("Gagal memuatkan hasil imbasan: ${err.localizedMessage ?: "Ralat"}")
@@ -451,7 +505,7 @@ fun DocumentReaderApp(
                     val cached = ImageCacheManager.importUriToCache(context, uri)
                     pendingPages.add(PendingScanPage(imagePath = cached.absolutePath))
                 }
-                refreshCacheSize()
+                refreshStorageStats()
                 navigateToPreview()
             }.onFailure { err ->
                 showMessage("Gagal mengimport gambar: ${err.localizedMessage ?: "Ralat"}")
@@ -516,23 +570,11 @@ fun DocumentReaderApp(
                 pendingPages.clear()
                 isOcrRunning = false
                 ocrProgressText = ""
-                refreshCacheSize()
 
                 ocrAttempt.onSuccess { session ->
-                    activeSession = session
-                    recentSessions.add(0, session)
-                    if (recentSessions.size > 15) {
-                        val dropped = recentSessions.removeAt(recentSessions.lastIndex)
-                        scope.launch {
-                            ImageCacheManager.deleteFiles(dropped.cachedImagePaths)
-                            refreshCacheSize()
-                        }
-                    }
-                    navController.navigate(Screen.Result.route) {
-                        popUpTo(Screen.Home.route) { inclusive = false }
-                        launchSingleTop = true
-                    }
+                    finalizeAndOpenSession(session)
                 }.onFailure { err ->
+                    refreshStorageStats()
                     showMessage("OCR gagal: ${err.localizedMessage ?: "Sila cuba lagi."}")
                 }
             }
@@ -569,7 +611,7 @@ fun DocumentReaderApp(
                                         pendingPages.clear()
                                         scope.launch {
                                             ImageCacheManager.deleteFiles(paths)
-                                            refreshCacheSize()
+                                            refreshStorageStats()
                                         }
                                     }
                                     Screen.PdfImport.route -> {
@@ -664,25 +706,52 @@ fun DocumentReaderApp(
         ) {
             composable(Screen.Home.route) {
                 HomeScreen(
-                    recentSessions = recentSessions,
+                    recentDocuments = recentDocuments,
+                    ephemeralSession = ephemeralSession,
+                    dontSaveHistory = dontSaveHistory,
                     onScanDocumentClick = launchDocumentScanner,
                     onFallbackCameraClick = { launchFallbackCamera(false) },
                     onPickGalleryClick = { launchGalleryPicker(false) },
                     onOpenPdfClick = launchPdfPicker,
-                    onOpenSession = { session ->
+                    onOpenDocument = openSavedDocument,
+                    onOpenEphemeralSession = { session ->
                         activeSession = session
                         activeLayoutMode = session.layoutMode
                         navController.navigate(Screen.Result.route) {
                             launchSingleTop = true
                         }
+                    },
+                    onViewAllDocuments = {
+                        navController.navigate(Screen.Documents.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
                 )
             }
             composable(Screen.Documents.route) {
-                DocumentsScreen()
+                DocumentsScreen(
+                    documents = allDocuments,
+                    dontSaveHistory = dontSaveHistory,
+                    onOpenDocument = openSavedDocument,
+                    onDeleteDocument = { doc ->
+                        liveSessionsById.remove(doc.id)
+                        if (activeSession?.id == doc.id) {
+                            activeSession = null
+                        }
+                        scope.launch {
+                            repository.deleteDocument(doc.id)
+                            refreshStorageStats()
+                            showMessage("Dokumen dipadam daripada sejarah tempatan.")
+                        }
+                    }
+                )
             }
             composable(Screen.Settings.route) {
-                LaunchedEffect(Unit) { refreshCacheSize() }
+                LaunchedEffect(Unit) { refreshStorageStats() }
                 SettingsScreen(
                     themeMode = themeMode,
                     onThemeModeChange = { next ->
@@ -692,16 +761,47 @@ fun DocumentReaderApp(
                         onThemeModeChange(next)
                     },
                     defaultLayoutMode = defaultLayoutMode,
-                    onDefaultLayoutModeChange = {
-                        defaultLayoutMode = it
-                        activeLayoutMode = it
+                    onDefaultLayoutModeChange = { mode ->
+                        defaultLayoutMode = mode
+                        activeLayoutMode = mode
+                        privacyPrefs.setDefaultLayoutMode(mode)
                     },
+                    dontSaveHistory = dontSaveHistory,
+                    onDontSaveHistoryChange = { enabled ->
+                        dontSaveHistory = enabled
+                        privacyPrefs.setDontSaveHistoryEnabled(enabled)
+                        showMessage(
+                            if (enabled) {
+                                "Mod Jangan Simpan Sejarah diaktifkan."
+                            } else {
+                                "Simpanan sejarah tempatan diaktifkan semula."
+                            }
+                        )
+                    },
+                    autoDeleteTempImages = autoDeleteTempImages,
+                    onAutoDeleteTempImagesChange = { enabled ->
+                        autoDeleteTempImages = enabled
+                        privacyPrefs.setAutoDeleteTempImagesEnabled(enabled)
+                    },
+                    savedDocumentCount = savedDocumentCount,
+                    databaseSizeBytes = databaseSizeBytes,
                     cacheSizeBytes = cacheSizeBytes,
                     onClearCacheClick = {
                         scope.launch {
                             val freed = ImageCacheManager.clearAllCache(context)
-                            refreshCacheSize()
+                            refreshStorageStats()
                             showMessage("Cache dibersihkan (${ImageCacheManager.formatBytes(freed)} dikosongkan).")
+                        }
+                    },
+                    onClearAllHistoryClick = {
+                        scope.launch {
+                            val count = repository.deleteAllHistory()
+                            liveSessionsById.clear()
+                            if (activeSession?.isSavedInHistory == true) {
+                                activeSession = null
+                            }
+                            refreshStorageStats()
+                            showMessage("Semua sejarah ($count dokumen) telah dipadam.")
                         }
                     },
                     onInfoClick = showMessage
@@ -724,7 +824,7 @@ fun DocumentReaderApp(
                             val removed = pendingPages.removeAt(index)
                             scope.launch {
                                 ImageCacheManager.deleteFiles(listOf(removed.imagePath))
-                                refreshCacheSize()
+                                refreshStorageStats()
                             }
                         }
                     },
@@ -736,7 +836,7 @@ fun DocumentReaderApp(
                         pendingPages.clear()
                         scope.launch {
                             ImageCacheManager.deleteFiles(paths)
-                            refreshCacheSize()
+                            refreshStorageStats()
                         }
                         navController.popBackStack()
                     }
@@ -776,9 +876,14 @@ fun DocumentReaderApp(
                     onUpdateSession = { updated ->
                         activeSession = updated
                         activeLayoutMode = updated.layoutMode
-                        val idx = recentSessions.indexOfFirst { it.id == updated.id }
-                        if (idx >= 0) {
-                            recentSessions[idx] = updated
+                        if (updated.isSavedInHistory) {
+                            liveSessionsById[updated.id] = updated
+                            scope.launch {
+                                repository.saveSession(updated)
+                                refreshStorageStats()
+                            }
+                        } else {
+                            ephemeralSession = updated
                         }
                     },
                     onCopySuccess = showMessage,
@@ -803,13 +908,20 @@ fun DocumentReaderApp(
                         exportMdLauncher.launch(session.suggestedFileName("md"))
                     },
                     onDeleteSession = { session ->
-                        recentSessions.removeAll { it.id == session.id }
+                        liveSessionsById.remove(session.id)
+                        if (ephemeralSession?.id == session.id) {
+                            ephemeralSession = null
+                        }
                         if (activeSession?.id == session.id) {
                             activeSession = null
                         }
                         scope.launch {
-                            ImageCacheManager.deleteFiles(session.cachedImagePaths)
-                            refreshCacheSize()
+                            if (session.isSavedInHistory) {
+                                repository.deleteDocument(session.id, session.cachedImagePaths)
+                            } else {
+                                ImageCacheManager.deleteFiles(session.cachedImagePaths)
+                            }
+                            refreshStorageStats()
                         }
                         showMessage("Dokumen dan imej sementara telah dipadam.")
                         navController.popBackStack(Screen.Home.route, inclusive = false)

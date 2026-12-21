@@ -181,6 +181,9 @@ fun OcrResultScreen(
                                 isEditMode = false
                             }
                         },
+                        onTitleChange = { newTitle ->
+                            onUpdateSession(session.copy(title = newTitle))
+                        },
                         onFreeTextChange = { newText ->
                             onUpdateSession(
                                 session.copy(
@@ -368,7 +371,13 @@ fun OcrResultScreen(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text("Padam dokumen ini?") },
             text = {
-                Text("Teks dan gambar pratonton sementara berkaitan dalam cache akan dipadam daripada sesi semasa.")
+                Text(
+                    if (session.isSavedInHistory) {
+                        "Rekod dalam sejarah tempatan (Room DB) dan gambar pratonton sementara berkaitan akan dipadam kekal."
+                    } else {
+                        "Teks dan gambar pratonton sementara berkaitan dalam cache akan dipadam daripada sesi semasa."
+                    }
+                )
             },
             confirmButton = {
                 Button(
@@ -400,6 +409,7 @@ private fun ReaderTextSubTab(
     onToggleWarmPaper: () -> Unit,
     onToggleBmSuggestions: () -> Unit,
     onLayoutModeChange: (LayoutOrderMode) -> Unit,
+    onTitleChange: (String) -> Unit,
     onFreeTextChange: (String) -> Unit,
     onResetToOcr: () -> Unit,
     onClickLowConfidenceIndex: (Int) -> Unit,
@@ -409,6 +419,7 @@ private fun ReaderTextSubTab(
     val currentOutput = session.currentOutput()
     val amberBg = MaterialTheme.colorScheme.tertiaryContainer
     val amberFg = MaterialTheme.colorScheme.onTertiaryContainer
+    val canSwitchLayout = session.pages.any { it.blocks.isNotEmpty() || it.lines.isNotEmpty() }
 
     val annotatedText = remember(currentOutput, amberBg, amberFg) {
         buildAnnotatedString {
@@ -463,11 +474,12 @@ private fun ReaderTextSubTab(
                     }
                     val metaParts = buildList {
                         add(session.sourceLabel)
-                        add("${session.pages.size} hal.")
+                        add("${session.displayPageCount} hal.")
                         if (breakdown != null) add(breakdown)
-                        add("${session.totalDurationMs} ms")
+                        if (session.totalDurationMs > 0L) add("${session.totalDurationMs} ms")
                         if (confText != null) add(confText)
                         if (session.isManuallyEdited) add("Disunting")
+                        add(if (session.isSavedInHistory) "Disimpan" else "Sementara")
                     }
                     Text(
                         text = metaParts.joinToString(" • "),
@@ -497,7 +509,7 @@ private fun ReaderTextSubTab(
                             modifier = Modifier.size(16.dp)
                         )
                     },
-                    label = { Text(if (isEditMode) "Selesai Sunting" else "Sunting Teks") }
+                    label = { Text(if (isEditMode) "Selesai Sunting" else "Sunting") }
                 )
 
                 FilterChip(
@@ -513,12 +525,14 @@ private fun ReaderTextSubTab(
                     label = { Text("Kertas Suam") }
                 )
 
-                LayoutOrderMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = session.layoutMode == mode,
-                        onClick = { onLayoutModeChange(mode) },
-                        label = { Text(mode.label) }
-                    )
+                if (canSwitchLayout) {
+                    LayoutOrderMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = session.layoutMode == mode,
+                            onClick = { onLayoutModeChange(mode) },
+                            label = { Text(mode.label) }
+                        )
+                    }
                 }
             }
         }
@@ -642,7 +656,7 @@ private fun ReaderTextSubTab(
             }
         }
 
-        // Kawasan Teks Utama (Mod Semak Interaktif atau Mod Sunting Penuh)
+        // Kawasan Teks Utama (Mod Semak Interaktif atau Mod Sunting Penuh + Tajuk)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -656,8 +670,15 @@ private fun ReaderTextSubTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        OutlinedTextField(
+                            value = session.title,
+                            onValueChange = onTitleChange,
+                            label = { Text("Tajuk Dokumen") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         OutlinedTextField(
                             value = currentOutput.text,
                             onValueChange = onFreeTextChange,
@@ -667,7 +688,7 @@ private fun ReaderTextSubTab(
                                 .heightIn(min = 240.dp),
                             textStyle = MaterialTheme.typography.bodyLarge
                         )
-                        if (session.isManuallyEdited) {
+                        if (session.isManuallyEdited && canSwitchLayout) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End
@@ -735,6 +756,34 @@ private fun ReaderSummarySubTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (!session.summaryText.isNullOrBlank()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Ringkasan Disimpan",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = session.summaryText,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
+
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -902,7 +951,6 @@ private fun ReaderOriginalSubTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Pemilih halaman + kawalan zum
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -990,7 +1038,7 @@ private fun ReaderOriginalSubTab(
                     isLoading -> CircularProgressIndicator()
                     bmp == null -> {
                         Text(
-                            text = "Pratonton halaman asal tidak tersedia (mungkin telah dibersihkan daripada cache atau PDF berkatalaluan).",
+                            text = "Pratonton halaman asal tidak tersedia (mungkin telah dibersihkan daripada cache, auto-padam diaktifkan, atau PDF berkatalaluan).",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(20.dp)

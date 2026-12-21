@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -22,8 +25,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,10 +50,19 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     defaultLayoutMode: LayoutOrderMode,
     onDefaultLayoutModeChange: (LayoutOrderMode) -> Unit,
+    dontSaveHistory: Boolean,
+    onDontSaveHistoryChange: (Boolean) -> Unit,
+    autoDeleteTempImages: Boolean,
+    onAutoDeleteTempImagesChange: (Boolean) -> Unit,
+    savedDocumentCount: Int,
+    databaseSizeBytes: Long,
     cacheSizeBytes: Long,
     onClearCacheClick: () -> Unit,
+    onClearAllHistoryClick: () -> Unit,
     onInfoClick: (String) -> Unit
 ) {
+    var showClearHistoryDialog by remember { mutableStateOf(false) }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -125,6 +143,82 @@ fun SettingsScreen(
 
         item {
             SettingsCard(
+                title = "Privasi & Storan",
+                iconRes = R.drawable.ic_privacy,
+                accentColor = MaterialTheme.colorScheme.primary
+            ) {
+                SettingSwitchRow(
+                    label = "Jangan Simpan Sejarah",
+                    description = "Imbasan OCR dan PDF baharu tidak akan direkodkan ke pangkalan data Room tempatan.",
+                    checked = dontSaveHistory,
+                    onCheckedChange = onDontSaveHistoryChange
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                SettingSwitchRow(
+                    label = "Auto-Padam Gambar Sementara Selepas OCR",
+                    description = "Padam imej cache serta-merta selepas teks siap diekstrak (tab Asal & crop rujukan dimatikan).",
+                    checked = autoDeleteTempImages,
+                    onCheckedChange = onAutoDeleteTempImagesChange
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                SettingRowItem(
+                    label = "Kebenaran Internet",
+                    value = "Tiada (disekat secara automatik di Manifest Fasa 0–4)"
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                SettingRowItem(
+                    label = "Sandaran Android Auto Backup",
+                    value = "Dimatikan (selamat)"
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                SettingRowItem(
+                    label = "Cache Gambar & PDF Sementara",
+                    value = "${ImageCacheManager.formatBytes(cacheSizeBytes)} (anggaran saiz storan sementara)"
+                )
+                OutlinedButton(
+                    onClick = onClearCacheClick,
+                    enabled = cacheSizeBytes > 0L,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_delete),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text("Bersihkan Cache (${ImageCacheManager.formatBytes(cacheSizeBytes)})")
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                SettingRowItem(
+                    label = "Sejarah Dokumen Tempatan (Room DB)",
+                    value = "$savedDocumentCount dokumen • ${ImageCacheManager.formatBytes(databaseSizeBytes)}"
+                )
+                OutlinedButton(
+                    onClick = { showClearHistoryDialog = true },
+                    enabled = savedDocumentCount > 0,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_delete),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text("Padam Semua Sejarah ($savedDocumentCount)")
+                }
+            }
+        }
+
+        item {
+            SettingsCard(
                 title = "AI & BYOK (Fasa 5)",
                 iconRes = R.drawable.ic_ai,
                 accentColor = MaterialTheme.colorScheme.tertiary
@@ -160,44 +254,6 @@ fun SettingsScreen(
                         container = MaterialTheme.colorScheme.tertiaryContainer,
                         content = MaterialTheme.colorScheme.onTertiaryContainer
                     )
-                }
-            }
-        }
-
-        item {
-            SettingsCard(
-                title = "Privasi & Storan",
-                iconRes = R.drawable.ic_privacy,
-                accentColor = MaterialTheme.colorScheme.primary
-            ) {
-                SettingRowItem(
-                    label = "Kebenaran Internet",
-                    value = "Tiada (disekat secara automatik di Manifest Fasa 0–4)"
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingRowItem(
-                    label = "Sandaran Android Auto Backup",
-                    value = "Dimatikan (selamat)"
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingRowItem(
-                    label = "Cache Gambar & PDF Sementara",
-                    value = "${ImageCacheManager.formatBytes(cacheSizeBytes)} (untuk rujukan tab Asal & semakan crop)"
-                )
-                OutlinedButton(
-                    onClick = onClearCacheClick,
-                    enabled = cacheSizeBytes > 0L,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_delete),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text("Bersihkan Cache Sekarang")
                 }
             }
         }
@@ -250,6 +306,69 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showClearHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryDialog = false },
+            title = { Text("Padam semua sejarah dokumen?") },
+            text = {
+                Text("Kesemua $savedDocumentCount dokumen yang disimpan dalam pangkalan data Room dan imej pratonton berkaitan akan dipadam kekal.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearHistoryDialog = false
+                        onClearAllHistoryClick()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("Padam Semua")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryDialog = false }) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(
+    label: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
     }
 }
 
