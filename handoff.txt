@@ -1,6 +1,6 @@
 # HANDOFF: Document-Reader (Android OCR, PDF Hibrid & BYOK AI)
 
-## 0. Struktur Fail Repositori (Dikemaskini: Fasa 2)
+## 0. Struktur Fail Repositori (Dikemaskini: Fasa 3)
 ```
 Document-Reader/
 ├── .github/
@@ -27,6 +27,9 @@ Document-Reader/
             │   │   ├── MlKitOcrEngine.kt
             │   │   ├── OcrEngine.kt
             │   │   └── OcrModels.kt
+            │   ├── pdf/
+            │   │   ├── HybridPdfProcessor.kt
+            │   │   └── PdfModels.kt
             │   └── ui/
             │       ├── DocumentReaderApp.kt
             │       ├── components/
@@ -37,6 +40,7 @@ Document-Reader/
             │       │   ├── DocumentsScreen.kt
             │       │   ├── HomeScreen.kt
             │       │   ├── OcrResultScreen.kt
+            │       │   ├── PdfImportScreen.kt
             │       │   ├── PreviewCropScreen.kt
             │       │   └── SettingsScreen.kt
             │       └── theme/
@@ -121,12 +125,12 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
    - Susunan `Bounding Box` pintar (`BoundingBoxLayoutSorter`) dengan *toggle* **`Kolum / Artikel`** vs **`Jadual / Resit`** (jaluran paksi-Y + kiri ke kanan).
    - Tanda perkataan keyakinan rendah (`< 0.70`) berwarna ambar lembut (jangan buang teks) + *bottom sheet* potongan gambar asal (*crop*) (`LowConfidenceBottomSheet`) dengan cadangan cepat `0`/`O` dan `1`/`l` serta semakan format BM (`MalayTextReviewHelper`).
 2. **Pembaca PDF Hibrid (Offline — Fasa 3):**
-   - **`PDFBox-Android`** untuk ekstrak teks asli PDF digital.
-   - Fallback automatik ke **`PdfRenderer` -> ML Kit v2 bundled** untuk halaman imbasan.
-   - Pemprosesan halaman demi halaman dengan bar kemajuan, pilihan julat halaman, dan butang **Batal**.
+   - **`PDFBox-Android`** (`com.tom-roush:pdfbox-android:2.0.27.0`) untuk mengesan jenis PDF (`DIGITAL` / `SCANNED` / `HYBRID`) dan mengekstrak teks asli PDF digital (termasuk sokongan buka kunci PDF berkatalaluan secara tempatan).
+   - Fallback automatik ke **`PdfRenderer` -> ML Kit v2 bundled** bagi halaman imbasan (dengan latar putih & `RENDER_MODE_FOR_PRINT` + mod pilihan *Paksa OCR Semua*).
+   - Pemprosesan halaman demi halaman (`HybridPdfProcessor`) dengan bar kemajuan langsung, pilihan julat halaman (`PdfImportScreen`), dan butang **Batal** yang menghentikan coroutine dan membersihkan fail sementara serta-merta.
 3. **Storan Sejarah & Privasi (Fasa 4):**
    - Pangkalan data tempatan **Room** (teks, metadata, ringkasan), carian kata kunci, cip tapis, dan suis *Jangan Simpan Sejarah*.
-   - Auto-padam gambar sementara dalam *cache* (`ocr_cache/`) dan butang *Bersihkan Cache* siap anggaran saiz MB.
+   - Auto-padam gambar & PDF sementara dalam *cache* (`ocr_cache/`) dan butang *Bersihkan Cache* siap anggaran saiz MB.
    - **Kebenaran `INTERNET` & `ACCESS_NETWORK_STATE` kekal TIADA dari Fasa 0 hingga Fasa 4** (disekat secara eksplisit menggunakan `tools:node="remove"` dalam `AndroidManifest.xml`).
 4. **BYOK AI Opt-In (Fasa 5 — Tanpa Claude):**
    - Penyedia yang disokong: **Google Gemini API** & **format serasi OpenAI** (untuk OpenAI, **Ollama** di LAN rumah, dsb.) — ruangan `Base URL`, `Nama Model`, dan butang `Uji Sambungan`.
@@ -138,21 +142,18 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 5. **Antaramuka & Kod Warna Privasi:**
    - Bahasa Melayu ringkas dan jelas. Tema: `Sistem / Terang / Gelap / Kertas Suam` (disimpan secara tempatan dalam `SharedPreferences`).
    - **Kod warna:** Hijau/Teal (Offline Tempatan), Biru/Kelabu Kebiruan (LAN Ollama), Ambar/Oren (Awan BYOK & tanda `< 0.70`).
-   - **3 Tab Bawah:** `Utama` (3 kad besar + Terbaru), `Dokumen` (carian + tapis), `Tetapan` (OCR, AI & BYOK, Privasi & Storan, Info & Kemas Kini).
+   - **3 Tab Bawah:** `Utama` (3 kad besar + Terbaru), `Dokumen` (carian + tapis), `Tetapan` (OCR & PDF, AI & BYOK, Privasi & Storan, Info & Kemas Kini).
    - **Skrin Pembaca & Penyunting (Fasa 2):** 3 sub-tab (`Teks`, `Ringkasan`, `Asal`) + bar tindakan melekat (`Salin`, `Kongsi`, `Eksport .txt/.md`, `Padam`).
 
 ## 4. Pelan 7 Fasa & Status Projek
 - [x] **Fasa 0 — Tapak Projek, Baiki `build.yml` & Kemas Kini `handoff.txt`** *(Selesai)*
 - [x] **Fasa 1 — Teras OCR Offline & Imbasan Dokumen** *(Selesai)*
-- [x] **Fasa 2 — Skrin Pembaca & Penyunting + Semakan BM** *(Siap dalam pakej zip Fasa 2; menunggu push & pengesahan build GitHub Actions)*
-  - Dinaik taraf `OcrResultScreen.kt` kepada Skrin Pembaca & Penyunting penuh dengan 3 sub-tab (`Teks`, `Ringkasan`, `Asal`) serta bar tindakan melekat (`Salin`, `Kongsi`, `Eksport .txt/.md`, `Padam`).
-  - Diwujudkan `LowConfidenceBottomSheet.kt` dan `ImageCacheManager.cropWordSnippet()` untuk memaparkan potongan imej asal bagi setiap perkataan keyakinan rendah (`< 0.70`) bersama cadangan cepat `0`/`O` & `1`/`l`, suntingan terus, dan navigasi 1-per-1.
-  - Diwujudkan `MalayTextReviewHelper.kt` untuk cadangan pemformatan `RM`, tarikh (`DD/MM/YYYY`), ejaan bulan BM, tahun terkeliru `O`/`0`, serta statistik & ekstraksi nilai `RM`/tarikh *offline* dalam sub-tab `Ringkasan`.
-  - Ditambah sub-tab `Asal` dengan paparan imej asal berbilang halaman beserta kawalan zum (`100%`–`400%`) dan seret; fail imej sesi dikekalkan terkawal dalam `ocr_cache/` dan dipadam automatik apabila sesi dipadam atau cache dibersihkan.
-  - Diaktifkan **Mod Kertas Suam** (`ThemeMode.WARM_PAPER`) dalam `Color.kt`, `Theme.kt`, `SettingsScreen.kt`, dan suis pantas pada skrin Pembaca, dengan simpanan tema tempatan dalam `MainActivity.kt`.
-  - Diaktifkan eksport `.txt` dan `.md` melalui Storage Access Framework (`CreateDocument`) tanpa kebenaran storan tambahan dan kekal 100% tanpa `INTERNET`.
-- [ ] **Fasa 3 — Pembaca PDF Hibrid (Offline)** *(Dirancang)*
-  - `PDFBox-Android` + fallback `PdfRenderer` -> ML Kit, pengesan jenis PDF, julat halaman, pemprosesan berperingkat dengan butang Batal.
+- [x] **Fasa 2 — Skrin Pembaca & Penyunting + Semakan BM** *(Selesai)*
+- [x] **Fasa 3 — Pembaca PDF Hibrid (Offline)** *(Siap dalam pakej zip Fasa 3; menunggu push & pengesahan build GitHub Actions)*
+  - Ditambah `com.tom-roush:pdfbox-android:2.0.27.0` dalam `app/build.gradle.kts`, pengecualian `META-INF` berkaitan, serta peraturan ProGuard dalam `app/proguard-rules.pro` tanpa mengubah `splits.abi` atau `AndroidManifest.xml` (kekal tanpa `INTERNET`).
+  - Diwujudkan `pdf/PdfModels.kt` dan `pdf/HybridPdfProcessor.kt` untuk pengesan automatik jenis PDF (`DIGITAL`, `SCANNED`, `HYBRID`), buka kunci PDF berkatalaluan secara tempatan, ekstraksi teks asli (`PDFTextStripper`), fallback automatik ke `PdfRenderer` -> `MlKitOcrEngine`, serta pembersihan automatik fail sementara jika dibatalkan.
+  - Diwujudkan `ui/screens/PdfImportScreen.kt` dengan paparan jenis PDF, cip pantas & input julat halaman (`Dari`–`Hingga`), pilihan `Hibrid Automatik` vs `Paksa OCR Semua`, bar kemajuan langsung halaman demi halaman, dan butang **Batal**.
+  - Dikemaskini `OcrModels.kt`, `OcrResultScreen.kt`, `HomeScreen.kt`, `SettingsScreen.kt`, `Screen.kt`, dan `DocumentReaderApp.kt` untuk menyambungkan aliran Buka Fail PDF terus ke Skrin Pembaca & Penyunting 3 sub-tab (termasuk paparan nombor halaman sebenar & pecahan hibrid).
 - [ ] **Fasa 4 — Storan Sejarah (Room), Carian & Kawalan Privasi** *(Dirancang)*
   - Room DB, carian + cip tapis + lencana sumber, suis *Jangan Simpan Sejarah*, butang *Bersihkan Cache* (saiz MB).
 - [ ] **Fasa 5 — Integrasi BYOK (Ringkasan AI & Ekstrak Teks AI)** *(Dirancang)*

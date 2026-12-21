@@ -61,7 +61,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = "OCR offline ML Kit v2 bersama Pembaca, Penyunting & Semakan BM sedia digunakan. Semua proses berjalan 100% dalam peranti anda.",
+                        text = "OCR offline ML Kit v2, Pembaca PDF Hibrid (PDFBox + PdfRenderer), dan Semakan BM sedia digunakan 100% dalam peranti anda.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
                     )
@@ -105,10 +105,10 @@ fun HomeScreen(
         item {
             ActionCard(
                 title = "Buka Fail PDF",
-                subtitle = "Baca PDF teks asli & imbasan secara hibrid (Fasa 3)",
-                badgeText = "Fasa 3",
-                badgeContainer = MaterialTheme.colorScheme.surfaceVariant,
-                badgeContent = MaterialTheme.colorScheme.onSurfaceVariant,
+                subtitle = "Ekstrak teks asli PDFBox & auto-fallback OCR untuk imbasan",
+                badgeText = "Offline",
+                badgeContainer = MaterialTheme.colorScheme.primaryContainer,
+                badgeContent = MaterialTheme.colorScheme.onPrimaryContainer,
                 iconRes = R.drawable.ic_pdf,
                 onClick = onOpenPdfClick
             )
@@ -168,7 +168,7 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Mulakan dengan Imbas Dokumen atau Pilih Gambar di atas. Simpanan sejarah kekal (Room DB) akan ditambah pada Fasa 4.",
+                            text = "Mulakan dengan Imbas Dokumen, Pilih Gambar, atau Buka Fail PDF di atas. Simpanan sejarah kekal (Room DB) akan ditambah pada Fasa 4.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -211,7 +211,7 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    text = "${session.pages.size} Hal.",
+                                    text = "${session.sourceLabel} • ${session.pages.size} Hal.",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

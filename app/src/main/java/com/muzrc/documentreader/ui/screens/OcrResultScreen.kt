@@ -197,7 +197,7 @@ fun OcrResultScreen(
                                 )
                             )
                             isEditMode = false
-                            onCopySuccess("Teks dikembalikan ke hasil OCR asal.")
+                            onCopySuccess("Teks dikembalikan ke hasil asal.")
                         },
                         onClickLowConfidenceIndex = { idx ->
                             selectedLowConfIndex = idx
@@ -368,7 +368,7 @@ fun OcrResultScreen(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text("Padam dokumen ini?") },
             text = {
-                Text("Teks imbasan dan gambar sementara berkaitan dalam cache akan dipadam daripada sesi semasa.")
+                Text("Teks dan gambar pratonton sementara berkaitan dalam cache akan dipadam daripada sesi semasa.")
             },
             confirmButton = {
                 Button(
@@ -457,12 +457,20 @@ private fun ReaderTextSubTab(
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
+                    val breakdown = session.hybridBreakdownLabel()
                     val confText = session.averageConfidence?.let {
                         String.format(Locale.US, "Keyakinan %.0f%%", it * 100f)
-                    } ?: "Keyakinan tiada"
-                    val editTag = if (session.isManuallyEdited) " • Disunting" else ""
+                    }
+                    val metaParts = buildList {
+                        add(session.sourceLabel)
+                        add("${session.pages.size} hal.")
+                        if (breakdown != null) add(breakdown)
+                        add("${session.totalDurationMs} ms")
+                        if (confText != null) add(confText)
+                        if (session.isManuallyEdited) add("Disunting")
+                    }
                     Text(
-                        text = "${session.sourceLabel} • ${session.pages.size} hal. • ${session.totalDurationMs} ms • $confText$editTag",
+                        text = metaParts.joinToString(" • "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f)
                     )
@@ -665,7 +673,7 @@ private fun ReaderTextSubTab(
                                 horizontalArrangement = Arrangement.End
                             ) {
                                 TextButton(onClick = onResetToOcr) {
-                                    Text("Set Semula ke Teks OCR Asal")
+                                    Text("Set Semula ke Teks Asal")
                                 }
                             }
                         }
@@ -673,7 +681,7 @@ private fun ReaderTextSubTab(
                 } else {
                     if (currentOutput.text.isBlank()) {
                         Text(
-                            text = "Tiada teks dapat dikesan pada imej ini. Cuba tingkatkan pencahayaan, putar orientasi, atau crop kawasan teks dengan lebih rapat.",
+                            text = "Tiada teks dapat dikesan pada dokumen ini. Cuba tukar mod ke Paksa OCR Semua atau tingkatkan kualiti imbasan.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(16.dp)
@@ -906,11 +914,11 @@ private fun ReaderOriginalSubTab(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                session.pages.forEachIndexed { idx, _ ->
+                session.pages.forEachIndexed { idx, p ->
                     FilterChip(
                         selected = idx == selectedPageIdx,
                         onClick = { selectedPageIdx = idx },
-                        label = { Text("Hal. ${idx + 1}") }
+                        label = { Text("Hal. ${p.displayPageNumber}") }
                     )
                 }
             }
@@ -945,6 +953,14 @@ private fun ReaderOriginalSubTab(
             }
         }
 
+        if (page != null) {
+            Text(
+                text = "Halaman ${page.displayPageNumber} • Kaedah: ${page.extractionMethodLabel}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+
         Surface(
             modifier = Modifier
                 .weight(1f)
@@ -974,7 +990,7 @@ private fun ReaderOriginalSubTab(
                     isLoading -> CircularProgressIndicator()
                     bmp == null -> {
                         Text(
-                            text = "Imej asal sementara tidak tersedia (mungkin telah dibersihkan daripada cache).",
+                            text = "Pratonton halaman asal tidak tersedia (mungkin telah dibersihkan daripada cache atau PDF berkatalaluan).",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(20.dp)

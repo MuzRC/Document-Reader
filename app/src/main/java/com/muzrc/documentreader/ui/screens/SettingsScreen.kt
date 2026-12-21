@@ -81,13 +81,18 @@ fun SettingsScreen(
 
         item {
             SettingsCard(
-                title = "OCR & Bacaan",
+                title = "OCR & Pembaca PDF",
                 iconRes = R.drawable.ic_ocr,
                 accentColor = MaterialTheme.colorScheme.primary
             ) {
                 SettingRowItem(
-                    label = "Enjin Aktif",
+                    label = "Enjin OCR Aktif",
                     value = "ML Kit v2 Bundled (100% Offline, Skrip Latin)"
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                SettingRowItem(
+                    label = "Pembaca PDF Hibrid",
+                    value = "PDFBox-Android (teks asli) + fallback automatik PdfRenderer -> ML Kit"
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 SettingRowItem(
@@ -176,7 +181,7 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 SettingRowItem(
-                    label = "Cache Gambar Sementara OCR",
+                    label = "Cache Gambar & PDF Sementara",
                     value = "${ImageCacheManager.formatBytes(cacheSizeBytes)} (untuk rujukan tab Asal & semakan crop)"
                 )
                 OutlinedButton(

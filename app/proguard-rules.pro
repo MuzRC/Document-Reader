@@ -7,3 +7,10 @@
 -keep class com.google.mlkit.vision.text.** { *; }
 -keep class com.google.mlkit.vision.documentscanner.** { *; }
 -dontwarn com.google.mlkit.**
+
+# Fasa 3: PDFBox-Android
+-keep class com.tom_roush.pdfbox.** { *; }
+-keep class com.tom_roush.fontbox.** { *; }
+-dontwarn com.tom_roush.pdfbox.**
+-dontwarn com.tom_roush.fontbox.**
+-dontwarn org.bouncycastle.**

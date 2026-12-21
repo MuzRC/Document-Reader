@@ -104,7 +104,9 @@ data class OcrPageResult(
     val tableOutput: FormattedOcrOutput,
     val lowConfidenceWords: List<OcrWord>,
     val averageConfidence: Float?,
-    val durationMs: Long
+    val durationMs: Long,
+    val displayPageNumber: Int = pageIndex + 1,
+    val extractionMethodLabel: String = "OCR Offline"
 ) {
     fun outputFor(mode: LayoutOrderMode): FormattedOcrOutput {
         return when (mode) {
@@ -143,9 +145,21 @@ data class OcrSessionResult(
     val cachedImagePaths: List<String>
         get() = pages.mapNotNull { it.sourceImagePath }.distinct()
 
+    fun hybridBreakdownLabel(): String? {
+        val digitalCount = pages.count { it.extractionMethodLabel.contains("Teks Asli", ignoreCase = true) }
+        val ocrCount = pages.count { it.extractionMethodLabel.contains("OCR", ignoreCase = true) }
+        return when {
+            digitalCount > 0 && ocrCount > 0 -> "$digitalCount digital, $ocrCount OCR"
+            digitalCount > 0 -> "$digitalCount hal. teks asli PDF"
+            else -> null
+        }
+    }
+
     fun combinedOutput(mode: LayoutOrderMode = layoutMode): FormattedOcrOutput {
         if (pages.isEmpty()) return FormattedOcrOutput("", emptyList())
-        if (pages.size == 1) return pages.first().outputFor(mode)
+        if (pages.size == 1 && pages.first().displayPageNumber == 1) {
+            return pages.first().outputFor(mode)
+        }
 
         val builder = StringBuilder()
         val spans = mutableListOf<HighlightedWordSpan>()
@@ -153,7 +167,12 @@ data class OcrSessionResult(
             if (idx > 0) {
                 builder.append("\n\n")
             }
-            builder.append("--- Halaman ${idx + 1} ---\n")
+            val methodHint = if (page.extractionMethodLabel.contains("Teks Asli", ignoreCase = true)) {
+                " [Teks Asli]"
+            } else {
+                ""
+            }
+            builder.append("--- Halaman ${page.displayPageNumber}$methodHint ---\n")
             val pageOffset = builder.length
             val pageOut = page.outputFor(mode)
             builder.append(pageOut.text)
@@ -187,10 +206,6 @@ data class OcrSessionResult(
 
     fun activeText(): String = currentOutput().text
 
-    /**
-     * Ganti satu span teks (contoh hasil semakan bottom sheet atau Semakan BM)
-     * sambil menyelaras semula offset span lain supaya highlight tidak lari.
-     */
     fun replaceSpan(
         start: Int,
         end: Int,
@@ -231,13 +246,16 @@ data class OcrSessionResult(
             .format(Date(createdAtMillis))
         val confStr = averageConfidence?.let {
             String.format(Locale.US, "%.0f%%", it * 100f)
-        } ?: "Tidak tersedia"
+        } ?: "Teks Asli / Tidak berkenaan"
 
         return buildString {
             append("# ").append(title).append("\n\n")
             append("- **Sumber:** ").append(sourceLabel).append("\n")
-            append("- **Enjin OCR:** ").append(engineName).append("\n")
+            append("- **Enjin:** ").append(engineName).append("\n")
             append("- **Halaman:** ").append(pages.size).append("\n")
+            hybridBreakdownLabel()?.let { breakdown ->
+                append("- **Pecahan Hibrid:** ").append(breakdown).append("\n")
+            }
             append("- **Susunan:** ").append(layoutMode.label).append("\n")
             append("- **Keyakinan Purata:** ").append(confStr).append("\n")
             append("- **Tarikh Imbasan:** ").append(dateStr).append("\n\n")

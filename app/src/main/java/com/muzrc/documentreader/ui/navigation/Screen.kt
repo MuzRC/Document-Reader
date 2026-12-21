@@ -32,6 +32,12 @@ sealed class Screen(
         iconRes = R.drawable.ic_crop
     )
 
+    data object PdfImport : Screen(
+        route = "pdf_import",
+        title = "Pembaca PDF Hibrid",
+        iconRes = R.drawable.ic_pdf
+    )
+
     data object Result : Screen(
         route = "result",
         title = "Hasil OCR",

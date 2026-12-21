@@ -55,14 +55,21 @@ import com.muzrc.documentreader.ocr.OcrPageResult
 import com.muzrc.documentreader.ocr.OcrSessionResult
 import com.muzrc.documentreader.ocr.PendingScanPage
 import com.muzrc.documentreader.ocr.findActivity
+import com.muzrc.documentreader.pdf.HybridPdfProcessor
+import com.muzrc.documentreader.pdf.PdfInspectionInfo
+import com.muzrc.documentreader.pdf.PdfPageProgress
+import com.muzrc.documentreader.pdf.PdfProcessingMode
 import com.muzrc.documentreader.ui.navigation.Screen
 import com.muzrc.documentreader.ui.screens.DocumentsScreen
 import com.muzrc.documentreader.ui.screens.HomeScreen
 import com.muzrc.documentreader.ui.screens.OcrResultScreen
+import com.muzrc.documentreader.ui.screens.PdfImportScreen
 import com.muzrc.documentreader.ui.screens.PreviewCropScreen
 import com.muzrc.documentreader.ui.screens.SettingsScreen
 import com.muzrc.documentreader.ui.theme.ThemeMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -97,6 +104,14 @@ fun DocumentReaderApp(
     var isOcrRunning by remember { mutableStateOf(false) }
     var ocrProgressText by remember { mutableStateOf("") }
 
+    // Keadaan Pembaca PDF Hibrid (Fasa 3)
+    var pdfInspection by remember { mutableStateOf<PdfInspectionInfo?>(null) }
+    var isInspectingPdf by remember { mutableStateOf(false) }
+    var pdfPasswordError by remember { mutableStateOf<String?>(null) }
+    var isPdfProcessing by remember { mutableStateOf(false) }
+    var pdfProgress by remember { mutableStateOf<PdfPageProgress?>(null) }
+    var pdfProcessingJob by remember { mutableStateOf<Job?>(null) }
+
     val recentSessions = remember { mutableStateListOf<OcrSessionResult>() }
     var activeSession by remember { mutableStateOf<OcrSessionResult?>(null) }
 
@@ -120,7 +135,20 @@ fun DocumentReaderApp(
         }
     }
 
-    // Auto-bersih fail gambar lama (>12 jam) dalam cache semasa aplikasi dibuka
+    val clearCurrentPdfInspection: () -> Unit = {
+        val oldPath = pdfInspection?.cachedPdfPath
+        pdfInspection = null
+        pdfPasswordError = null
+        pdfProgress = null
+        if (oldPath != null) {
+            scope.launch {
+                ImageCacheManager.deleteFiles(listOf(oldPath))
+                refreshCacheSize()
+            }
+        }
+    }
+
+    // Auto-bersih fail gambar/PDF lama (>12 jam) dalam cache semasa aplikasi dibuka
     LaunchedEffect(Unit) {
         val protected = recentSessions.flatMap { it.cachedImagePaths }.toSet()
         ImageCacheManager.cleanupStaleCache(context, protectedPaths = protected)
@@ -135,7 +163,7 @@ fun DocumentReaderApp(
         }
     }
 
-    // Launcher Eksport .txt (Storage Access Framework — tanpa kebenaran storan tambahan)
+    // Launcher Eksport .txt
     val exportTxtLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/plain")
     ) { uri ->
@@ -157,7 +185,7 @@ fun DocumentReaderApp(
         }
     }
 
-    // Launcher Eksport .md (Markdown)
+    // Launcher Eksport .md
     val exportMdLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/markdown")
     ) { uri ->
@@ -177,6 +205,143 @@ fun DocumentReaderApp(
                 showMessage("Gagal eksport .md: ${err.localizedMessage ?: "Ralat"}")
             }
         }
+    }
+
+    // Launcher Pilih Fail PDF (Fasa 3 — Storage Access Framework)
+    val pdfPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        clearCurrentPdfInspection()
+        isInspectingPdf = true
+        activeLayoutMode = defaultLayoutMode
+        if (currentRoute != Screen.PdfImport.route) {
+            navController.navigate(Screen.PdfImport.route) {
+                launchSingleTop = true
+            }
+        }
+        scope.launch {
+            runCatching {
+                val (cachedFile, displayName, sizeBytes) = HybridPdfProcessor.importPdfUriToCache(context, uri)
+                HybridPdfProcessor.inspectPdf(
+                    context = context,
+                    cachedPdfFile = cachedFile,
+                    displayName = displayName,
+                    fileSizeBytes = sizeBytes
+                )
+            }.onSuccess { info ->
+                pdfInspection = info
+                pdfPasswordError = null
+                isInspectingPdf = false
+                refreshCacheSize()
+            }.onFailure { err ->
+                isInspectingPdf = false
+                showMessage(err.localizedMessage ?: "Gagal membuka fail PDF.")
+                if (navController.currentDestination?.route == Screen.PdfImport.route) {
+                    navController.popBackStack()
+                }
+            }
+        }
+    }
+
+    val launchPdfPicker: () -> Unit = {
+        pdfPickerLauncher.launch(arrayOf("application/pdf"))
+    }
+
+    val unlockProtectedPdf: (String) -> Unit = { password ->
+        val current = pdfInspection
+        if (current != null && !isInspectingPdf) {
+            isInspectingPdf = true
+            pdfPasswordError = null
+            scope.launch {
+                runCatching {
+                    HybridPdfProcessor.inspectPdf(
+                        context = context,
+                        cachedPdfFile = File(current.cachedPdfPath),
+                        displayName = current.displayName,
+                        fileSizeBytes = current.fileSizeBytes,
+                        password = password
+                    )
+                }.onSuccess { updated ->
+                    pdfInspection = updated
+                    pdfPasswordError = if (updated.isPasswordProtected) {
+                        "Kata laluan tidak sah. Sila cuba lagi."
+                    } else {
+                        null
+                    }
+                    isInspectingPdf = false
+                }.onFailure { err ->
+                    isInspectingPdf = false
+                    pdfPasswordError = err.localizedMessage ?: "Gagal membuka kunci PDF."
+                }
+            }
+        }
+    }
+
+    val startHybridPdfProcessing: (Int, Int, PdfProcessingMode) -> Unit = { startPage, endPage, mode ->
+        val current = pdfInspection
+        if (current != null && !isPdfProcessing) {
+            isPdfProcessing = true
+            pdfProgress = PdfPageProgress(
+                currentStep = 0,
+                totalSteps = (endPage - startPage + 1).coerceAtLeast(1),
+                activePdfPageNumber = startPage,
+                statusText = "Menyediakan pembaca PDF hibrid...",
+                digitalPagesDone = 0,
+                ocrPagesDone = 0
+            )
+            pdfProcessingJob = scope.launch {
+                try {
+                    val session = HybridPdfProcessor.processRange(
+                        context = context,
+                        inspection = current,
+                        startPage = startPage,
+                        endPage = endPage,
+                        mode = mode,
+                        layoutMode = activeLayoutMode,
+                        ocrEngine = ocrEngine,
+                        onProgress = { prog -> pdfProgress = prog }
+                    )
+
+                    // Padam salinan .pdf sementara selepas teks & pratonton halaman siap
+                    clearCurrentPdfInspection()
+                    isPdfProcessing = false
+                    pdfProcessingJob = null
+                    refreshCacheSize()
+
+                    activeSession = session
+                    recentSessions.add(0, session)
+                    if (recentSessions.size > 15) {
+                        val dropped = recentSessions.removeAt(recentSessions.lastIndex)
+                        scope.launch {
+                            ImageCacheManager.deleteFiles(dropped.cachedImagePaths)
+                            refreshCacheSize()
+                        }
+                    }
+
+                    navController.navigate(Screen.Result.route) {
+                        popUpTo(Screen.Home.route) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                } catch (_: CancellationException) {
+                    isPdfProcessing = false
+                    pdfProgress = null
+                    pdfProcessingJob = null
+                    refreshCacheSize()
+                    showMessage("Pemprosesan PDF dibatalkan.")
+                } catch (t: Throwable) {
+                    isPdfProcessing = false
+                    pdfProgress = null
+                    pdfProcessingJob = null
+                    refreshCacheSize()
+                    showMessage("Gagal memproses PDF: ${t.localizedMessage ?: "Sila cuba lagi."}")
+                }
+            }
+        }
+    }
+
+    val cancelPdfProcessing: () -> Unit = {
+        pdfProcessingJob?.cancel()
     }
 
     // 1. Launcher Kamera Biasa (Fallback)
@@ -268,7 +433,7 @@ fun DocumentReaderApp(
         }
     }
 
-    // 3. Launcher Pilih Gambar Galeri (sokong berbilang halaman)
+    // 3. Launcher Pilih Gambar Galeri
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
     ) { uris ->
@@ -319,7 +484,6 @@ fun DocumentReaderApp(
                             redundantSourcePaths.add(pending.imagePath)
                         }
                         try {
-                            // Fasa 2: kekalkan laluan fail rujukan untuk sub-tab Asal & crop < 0.70
                             val result = ocrEngine.recognize(
                                 bitmap = bitmap,
                                 pageIndex = idx,
@@ -343,7 +507,6 @@ fun DocumentReaderApp(
                     )
                 }
 
-                // Padam hanya fail mentah yang tidak lagi diperlukan; jika gagal, bersih semua
                 if (ocrAttempt.isSuccess) {
                     ImageCacheManager.deleteFiles(redundantSourcePaths)
                 } else {
@@ -377,6 +540,7 @@ fun DocumentReaderApp(
     }
 
     val isMainTab = currentRoute in Screen.bottomTabs.map { it.route }
+    val isBusy = isOcrRunning || isPdfProcessing || isInspectingPdf
 
     Scaffold(
         topBar = {
@@ -386,6 +550,7 @@ fun DocumentReaderApp(
                         Screen.Documents.route -> "Dokumen"
                         Screen.Settings.route -> "Tetapan & Privasi"
                         Screen.Preview.route -> "Pratonton & Crop"
+                        Screen.PdfImport.route -> "Pembaca PDF Hibrid"
                         Screen.Result.route -> "Pembaca & Penyunting"
                         else -> "Document-Reader"
                     }
@@ -398,17 +563,22 @@ fun DocumentReaderApp(
                     if (!isMainTab) {
                         IconButton(
                             onClick = {
-                                if (currentRoute == Screen.Preview.route && !isOcrRunning) {
-                                    val paths = pendingPages.map { it.imagePath }
-                                    pendingPages.clear()
-                                    scope.launch {
-                                        ImageCacheManager.deleteFiles(paths)
-                                        refreshCacheSize()
+                                when (currentRoute) {
+                                    Screen.Preview.route -> {
+                                        val paths = pendingPages.map { it.imagePath }
+                                        pendingPages.clear()
+                                        scope.launch {
+                                            ImageCacheManager.deleteFiles(paths)
+                                            refreshCacheSize()
+                                        }
+                                    }
+                                    Screen.PdfImport.route -> {
+                                        clearCurrentPdfInspection()
                                     }
                                 }
                                 navController.popBackStack()
                             },
-                            enabled = !isOcrRunning
+                            enabled = !isBusy
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_back),
@@ -418,7 +588,6 @@ fun DocumentReaderApp(
                     }
                 },
                 actions = {
-                    // Cip status privasi (Hijau/Teal = Offline Tempatan)
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -499,9 +668,7 @@ fun DocumentReaderApp(
                     onScanDocumentClick = launchDocumentScanner,
                     onFallbackCameraClick = { launchFallbackCamera(false) },
                     onPickGalleryClick = { launchGalleryPicker(false) },
-                    onOpenPdfClick = {
-                        showMessage("Pembaca PDF hibrid (PDFBox-Android + PdfRenderer) akan diaktifkan dalam Fasa 3.")
-                    },
+                    onOpenPdfClick = launchPdfPicker,
                     onOpenSession = { session ->
                         activeSession = session
                         activeLayoutMode = session.layoutMode
@@ -571,6 +738,25 @@ fun DocumentReaderApp(
                             ImageCacheManager.deleteFiles(paths)
                             refreshCacheSize()
                         }
+                        navController.popBackStack()
+                    }
+                )
+            }
+            composable(Screen.PdfImport.route) {
+                PdfImportScreen(
+                    inspection = pdfInspection,
+                    isInspecting = isInspectingPdf,
+                    passwordError = pdfPasswordError,
+                    isProcessing = isPdfProcessing,
+                    progress = pdfProgress,
+                    layoutMode = activeLayoutMode,
+                    onLayoutModeChange = { activeLayoutMode = it },
+                    onUnlockPassword = unlockProtectedPdf,
+                    onPickAnotherPdf = launchPdfPicker,
+                    onStartProcessing = startHybridPdfProcessing,
+                    onCancelProcessing = cancelPdfProcessing,
+                    onClose = {
+                        clearCurrentPdfInspection()
                         navController.popBackStack()
                     }
                 )
