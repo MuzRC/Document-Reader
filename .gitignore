@@ -1,0 +1,29 @@
+# Gradle & Android build outputs
+.gradle/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local config & secrets
+local.properties
+*.keystore
+*.jks
+*.p12
+*.pepk
+google-services.json
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# OS & temporary files
+.DS_Store
+Thumbs.db
+*.apk
+*.aab
+*.log

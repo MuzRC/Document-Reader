@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Dokumen putih -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,26C31.8,26 30,27.8 30,30V78C30,80.2 31.8,82 34,82H74C76.2,82 78,80.2 78,78V40L64,26H34Z" />
+    <path
+        android:fillColor="#CCFBF1"
+        android:pathData="M64,26V40H78L64,26Z" />
+    <!-- Baris teks -->
+    <path
+        android:fillColor="#0F766E"
+        android:pathData="M40,48h28v4h-28z" />
+    <path
+        android:fillColor="#0F766E"
+        android:pathData="M40,58h24v4h-24z" />
+    <path
+        android:fillColor="#14B8A6"
+        android:pathData="M40,68h16v4h-16z" />
+    <!-- Garis imbasan ambar lembut -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M24,53h60v3.2h-60z" />
+</vector>
