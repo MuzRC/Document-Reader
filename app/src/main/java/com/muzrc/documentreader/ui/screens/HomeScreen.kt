@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,12 +26,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muzrc.documentreader.R
+import com.muzrc.documentreader.ocr.OcrSessionResult
 
 @Composable
 fun HomeScreen(
-    onActionClick: (String) -> Unit
+    recentSessions: List<OcrSessionResult>,
+    onScanDocumentClick: () -> Unit,
+    onFallbackCameraClick: () -> Unit,
+    onPickGalleryClick: () -> Unit,
+    onOpenPdfClick: () -> Unit,
+    onOpenSession: (OcrSessionResult) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -52,7 +61,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = "Fasa 0 selesai dipasang. Teras OCR offline (ML Kit v2 bundled) dan pembaca PDF hibrid akan diaktifkan bermula Fasa 1 & Fasa 3.",
+                        text = "Teras OCR offline ML Kit v2 bundled sedia digunakan. Semua imbasan diproses 100% dalam peranti anda.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
                     )
@@ -72,24 +81,24 @@ fun HomeScreen(
         item {
             ActionCard(
                 title = "Imbas Dokumen",
-                subtitle = "Kamera dengan auto-crop & OCR tempatan (Fasa 1)",
+                subtitle = "ML Kit Document Scanner dengan auto-crop & OCR tempatan",
                 badgeText = "Offline",
                 badgeContainer = MaterialTheme.colorScheme.primaryContainer,
                 badgeContent = MaterialTheme.colorScheme.onPrimaryContainer,
                 iconRes = R.drawable.ic_scan,
-                onClick = { onActionClick("Imbas Dokumen akan diaktifkan dalam Fasa 1 (ML Kit v2 bundled).") }
+                onClick = onScanDocumentClick
             )
         }
 
         item {
             ActionCard(
                 title = "Pilih Gambar",
-                subtitle = "Import foto atau tangkapan skrin dari galeri (Fasa 1)",
+                subtitle = "Import foto atau tangkapan skrin dari galeri + crop asas",
                 badgeText = "Offline",
                 badgeContainer = MaterialTheme.colorScheme.primaryContainer,
                 badgeContent = MaterialTheme.colorScheme.onPrimaryContainer,
                 iconRes = R.drawable.ic_image,
-                onClick = { onActionClick("Pilih Gambar galeri akan diaktifkan dalam Fasa 1.") }
+                onClick = onPickGalleryClick
             )
         }
 
@@ -97,55 +106,127 @@ fun HomeScreen(
             ActionCard(
                 title = "Buka Fail PDF",
                 subtitle = "Baca PDF teks asli & imbasan secara hibrid (Fasa 3)",
-                badgeText = "Offline",
-                badgeContainer = MaterialTheme.colorScheme.primaryContainer,
-                badgeContent = MaterialTheme.colorScheme.onPrimaryContainer,
+                badgeText = "Fasa 3",
+                badgeContainer = MaterialTheme.colorScheme.surfaceVariant,
+                badgeContent = MaterialTheme.colorScheme.onSurfaceVariant,
                 iconRes = R.drawable.ic_pdf,
-                onClick = { onActionClick("Pembaca PDF hibrid akan diaktifkan dalam Fasa 3.") }
+                onClick = onOpenPdfClick
             )
         }
 
         item {
-            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onFallbackCameraClick,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_camera),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text("Guna Kamera Biasa (Fallback + Crop Asas)")
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Terbaru",
+                text = "Terbaru (Sesi Semasa)",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
         }
 
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+        if (recentSessions.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_document),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(32.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_document),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Text(
+                            text = "Belum ada dokumen diimbas",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Mulakan dengan Imbas Dokumen atau Pilih Gambar di atas. Simpanan sejarah kekal (Room DB) akan ditambah pada Fasa 4.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        } else {
+            items(recentSessions, key = { it.id }) { session ->
+                val preview = session.combinedOutput().text
+                    .replace('
+', ' ')
+                    .ifBlank { "(Tiada teks dikesan)" }
+                Card(
+                    onClick = { onOpenSession(session) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
                     )
-                    Text(
-                        text = "Belum ada dokumen diimbas",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Sejarah imbasan tempatan (Room DB) akan dipaparkan di sini bermula Fasa 4.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = session.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = "${session.pages.size} Hal.",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = preview,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

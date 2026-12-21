@@ -26,6 +26,18 @@ sealed class Screen(
         iconRes = R.drawable.ic_privacy
     )
 
+    data object Preview : Screen(
+        route = "preview",
+        title = "Pratonton Imbasan",
+        iconRes = R.drawable.ic_crop
+    )
+
+    data object Result : Screen(
+        route = "result",
+        title = "Hasil OCR",
+        iconRes = R.drawable.ic_document
+    )
+
     companion object {
         val bottomTabs = listOf(Home, Documents, Settings)
     }

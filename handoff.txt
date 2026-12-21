@@ -1,6 +1,6 @@
 # HANDOFF: Document-Reader (Android OCR, PDF Hibrid & BYOK AI)
 
-## 0. Struktur Fail Repositori (Dikemaskini: Fasa 0 — Pembaikan Lint Backup XML)
+## 0. Struktur Fail Repositori (Dikemaskini: Fasa 1)
 ```
 Document-Reader/
 ├── .github/
@@ -19,6 +19,13 @@ Document-Reader/
             ├── AndroidManifest.xml
             ├── java/com/muzrc/documentreader/
             │   ├── MainActivity.kt
+            │   ├── ocr/
+            │   │   ├── BoundingBoxLayoutSorter.kt
+            │   │   ├── DocumentScannerHelper.kt
+            │   │   ├── ImageCacheManager.kt
+            │   │   ├── MlKitOcrEngine.kt
+            │   │   ├── OcrEngine.kt
+            │   │   └── OcrModels.kt
             │   └── ui/
             │       ├── DocumentReaderApp.kt
             │       ├── navigation/
@@ -26,6 +33,8 @@ Document-Reader/
             │       ├── screens/
             │       │   ├── DocumentsScreen.kt
             │       │   ├── HomeScreen.kt
+            │       │   ├── OcrResultScreen.kt
+            │       │   ├── PreviewCropScreen.kt
             │       │   └── SettingsScreen.kt
             │       └── theme/
             │           ├── Color.kt
@@ -34,6 +43,12 @@ Document-Reader/
             └── res/
                 ├── drawable/
                 │   ├── ic_ai.xml
+                │   ├── ic_back.xml
+                │   ├── ic_camera.xml
+                │   ├── ic_check.xml
+                │   ├── ic_copy.xml
+                │   ├── ic_crop.xml
+                │   ├── ic_delete.xml
                 │   ├── ic_document.xml
                 │   ├── ic_folder.xml
                 │   ├── ic_image.xml
@@ -44,6 +59,7 @@ Document-Reader/
                 │   ├── ic_offline.xml
                 │   ├── ic_pdf.xml
                 │   ├── ic_privacy.xml
+                │   ├── ic_rotate.xml
                 │   ├── ic_scan.xml
                 │   └── ic_theme.xml
                 ├── mipmap-anydpi-v26/
@@ -57,7 +73,8 @@ Document-Reader/
                 │   └── themes.xml
                 └── xml/
                     ├── backup_rules.xml
-                    └── data_extraction_rules.xml
+                    ├── data_extraction_rules.xml
+                    └── file_paths.xml
 ```
 
 ## 1. Profil Repositori & Projek
@@ -91,17 +108,17 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 ## 3. Seni Bina & Keputusan Muktamad
 1. **OCR Teras (Offline — Fasa 1):**
    - **Google ML Kit Text Recognition v2 bundled** (`com.google.mlkit:text-recognition:16.0.1`, skrip Latin, tambahan ~4 MB/ABI), disusun di sebalik antara muka `OcrEngine` supaya enjin kedua (contoh PaddleOCR/Tesseract untuk Jawi/Arab) boleh ditambah kemudian jika perlu.
-   - **ML Kit Document Scanner API** dengan *fallback* kamera biasa/galeri + *crop* asas.
-   - Susunan `Bounding Box` pintar (toleransi jaluran paksi-Y + kiri ke kanan) dengan *toggle* **`Kolum / Artikel`** vs **`Jadual / Resit`**.
-   - Tanda perkataan keyakinan rendah (`< 0.70`) berwarna ambar lembut (jangan buang teks) + *bottom sheet* potongan gambar asal (*crop*) untuk semakan `0`/`O` dan `1`/`l`.
+   - **ML Kit Document Scanner API** (`play-services-mlkit-document-scanner:16.0.0-beta1`) dengan *fallback* automatik ke kamera biasa (`FileProvider`) + galeri (`PickMultipleVisualMedia`) + pratonton putar & *crop* asas.
+   - Susunan `Bounding Box` pintar (`BoundingBoxLayoutSorter`) dengan *toggle* **`Kolum / Artikel`** vs **`Jadual / Resit`** (jaluran paksi-Y + kiri ke kanan).
+   - Tanda perkataan keyakinan rendah (`< 0.70`) berwarna ambar lembut (jangan buang teks) + *bottom sheet* potongan gambar asal (*crop*) di Fasa 2 untuk semakan `0`/`O` dan `1`/`l`.
 2. **Pembaca PDF Hibrid (Offline — Fasa 3):**
    - **`PDFBox-Android`** untuk ekstrak teks asli PDF digital.
    - Fallback automatik ke **`PdfRenderer` -> ML Kit v2 bundled** untuk halaman imbasan.
    - Pemprosesan halaman demi halaman dengan bar kemajuan, pilihan julat halaman, dan butang **Batal**.
 3. **Storan Sejarah & Privasi (Fasa 4):**
    - Pangkalan data tempatan **Room** (teks, metadata, ringkasan), carian kata kunci, cip tapis, dan suis *Jangan Simpan Sejarah*.
-   - Auto-padam gambar sementara dalam *cache* dan butang *Bersihkan Cache* siap anggaran saiz MB.
-   - **Kebenaran `INTERNET` kekal TIADA dari Fasa 0 hingga Fasa 4.**
+   - Auto-padam gambar sementara dalam *cache* (`ocr_cache/`) dan butang *Bersihkan Cache* siap anggaran saiz MB.
+   - **Kebenaran `INTERNET` & `ACCESS_NETWORK_STATE` kekal TIADA dari Fasa 0 hingga Fasa 4** (disekat secara eksplisit menggunakan `tools:node="remove"` dalam `AndroidManifest.xml`).
 4. **BYOK AI Opt-In (Fasa 5 — Tanpa Claude):**
    - Penyedia yang disokong: **Google Gemini API** & **format serasi OpenAI** (untuk OpenAI, **Ollama** di LAN rumah, dsb.) — ruangan `Base URL`, `Nama Model`, dan butang `Uji Sambungan`.
    - **Claude tidak disokong / dibuang daripada skop.**
@@ -116,28 +133,31 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
    - **Skrin Pembaca & Penyunting (Fasa 2):** 3 sub-tab (`Teks`, `Ringkasan`, `Asal`) + bar tindakan melekat (`Salin`, `Kongsi`, `Eksport .txt/.md`, `Padam`).
 
 ## 4. Pelan 7 Fasa & Status Projek
-- [x] **Fasa 0 — Tapak Projek, Baiki `build.yml` & Kemas Kini `handoff.txt`** *(Pembaikan lint `FullBackupContent` siap; menunggu push & pengesahan penuh build + release GitHub Actions)*
+- [x] **Fasa 0 — Tapak Projek, Baiki `build.yml` & Kemas Kini `handoff.txt`** *(Selesai; pembaikan lint `FullBackupContent` dan pengesahan `gemini-3.5-flash-lite` lulus)*
   - Ralat YAML, komen Node.js 24, `paths-ignore`, regex Python Langkah 2, `ert{}` Langkah 5, dan laluan APK bercantum Langkah 8/10 telah dibaiki.
   - Struktur projek Android Kotlin + Jetpack Compose + Material 3 (`minSdk 23`, `splits.abi`, dynamic version, tiada `INTERNET`), tema Sistem/Terang/Gelap, palet warna privasi, dan rangka 3 tab (`Utama`, `Dokumen`, `Tetapan`).
-  - **Ujian Build Pertama (`v1.0.6`):** Auto-versioning, janaan release notes `gemini-3.5-flash-lite` pada `v1beta`, nyahkod keystore, kompilasi Kotlin/DEX, dan `:app:packageRelease` disahkan lulus.
-  - **Pembaikan Lint (`:app:lintVitalRelease`):** Dibuang baris `<exclude domain="cache" path="." />` yang tidak sah daripada `backup_rules.xml` dan `data_extraction_rules.xml` (direktori cache memang dikecualikan secara automatik oleh Android), sambil mengekalkan pengecualian `sharedpref` bagi `secure_byok_prefs.xml`.
-- [ ] **Fasa 1 — Teras OCR Offline & Imbasan Dokumen** *(Dirancang)*
-  - ML Kit v2 bundled (`16.0.1`), antara muka `OcrEngine`, Document Scanner + fallback kamera/galeri, skrin Pratonton, susunan `Bounding Box`, auto-bersih *cache*.
+  - Pembaikan lint `:app:lintVitalRelease` selesai (buang `domain="cache"` tidak sah dalam `backup_rules.xml` & `data_extraction_rules.xml`).
+- [x] **Fasa 1 — Teras OCR Offline & Imbasan Dokumen** *(Siap dalam pakej zip Fasa 1; menunggu push & pengesahan build GitHub Actions)*
+  - Ditambah kebergantungan `com.google.mlkit:text-recognition:16.0.1`, `play-services-mlkit-document-scanner:16.0.0-beta1`, `androidx.exifinterface:exifinterface:1.3.7`, dan `lifecycle-viewmodel-compose:2.8.6`.
+  - Kebenaran `INTERNET` & `ACCESS_NETWORK_STATE` disekat secara eksplisit (`tools:node="remove"`) dalam `AndroidManifest.xml` serta dikonfigurasi `FileProvider` (`file_paths.xml`) untuk kamera fallback.
+  - Diwujudkan antara muka `OcrEngine`, enjin `MlKitOcrEngine` (v2 bundled), `BoundingBoxLayoutSorter` (`Kolum / Artikel` vs `Jadual / Resit`), `ImageCacheManager` (pembetulan EXIF, crop/putar, auto-bersih cache), dan `DocumentScannerHelper`.
+  - Diwujudkan skrin `PreviewCropScreen` (pratonton berbilang halaman, crop interaktif, putar 90°, toggle susunan teks) dan `OcrResultScreen` (paparan hasil OCR, highlight ambar `< 0.70`, tukar susunan langsung, salin teks).
+  - Dikemaskini `HomeScreen`, `SettingsScreen`, `DocumentReaderApp`, dan `Screen` untuk menyambungkan imbasan dokumen, galeri, kamera fallback, tetapan susunan lalai, dan pembersih cache.
 - [ ] **Fasa 2 — Skrin Pembaca & Penyunting + Semakan BM** *(Dirancang)*
-  - 3 sub-tab (`Teks`, `Ringkasan`, `Asal`), highlight `< 0.70` + *bottom sheet* crop asal, cadangan format `RM`/tarikh, eksport `.txt`/`.md`, mod kertas suam.
+  - 3 sub-tab (`Teks`, `Ringkasan`, `Asal`), highlight `< 0.70` + *bottom sheet* crop asal (nota: perlu simpan imej rujukan sesi semasa secara terkawal sehingga pengguna tutup/padam), cadangan format `RM`/tarikh, eksport `.txt`/`.md`, mod kertas suam.
 - [ ] **Fasa 3 — Pembaca PDF Hibrid (Offline)** *(Dirancang)*
   - `PDFBox-Android` + fallback `PdfRenderer` -> ML Kit, pengesan jenis PDF, julat halaman, pemprosesan berperingkat dengan butang Batal.
 - [ ] **Fasa 4 — Storan Sejarah (Room), Carian & Kawalan Privasi** *(Dirancang)*
   - Room DB, carian + cip tapis + lencana sumber, suis *Jangan Simpan Sejarah*, butang *Bersihkan Cache* (saiz MB).
 - [ ] **Fasa 5 — Integrasi BYOK (Ringkasan AI & Ekstrak Teks AI)** *(Dirancang)*
-  - Buka kebenaran `INTERNET` (opt-in), Android Keystore AES-GCM, Gemini + serasi OpenAI/Ollama, Tapis Pantas, buang EXIF, ekstrak AI atas risiko sendiri.
+  - Buka kebenaran `INTERNET` (opt-in — buang `tools:node="remove"`), Android Keystore AES-GCM, Gemini + serasi OpenAI/Ollama, Tapis Pantas, buang EXIF, ekstrak AI atas risiko sendiri.
 - [ ] **Fasa 6 — Pemantapan, Semak Kemas Kini & Pilihan** *(Dirancang)*
   - Semak kemas kini manual melalui `version.json`, semak keserasian *16 KB memory page size*, *(pilihan)* ringkasan ekstraktif *offline* BM (*stopwords* & *stemming*).
 
 ## 5. Arahan Kekal Untuk Agen / Pembangun Seterusnya
-1. **Format Penyerahan:** Sentiasa bungkus fail yang berubah/baharu dengan laluan penuh dalam satu fail `.zip`; jangan paparkan blok kod penuh dalam sembang. Kemas kini `handoff.txt` pada setiap fasa.
+1. **Format Penyerahan:** Sentiasa bungkus fail yang berubah/baharu dengan laluan penuh dalam satu fail `.zip`; jangan paparkan blok kod penuh atau kandungan fail teks dalam sembang. Kemas kini `handoff.txt` pada setiap fasa.
 2. **Jangan Jana Kod Tanpa Arahan:** Hanya jana kod atau `.zip` apabila diarahkan secara jelas oleh pengguna.
 3. **Janaan Berfasa:** Jangan ulang fail fasa terdahulu yang tidak berubah; kekalkan struktur direktori kecuali ada fail baharu/dipadam.
 4. **Arahan Termux:** Sertakan arahan gabungan `git pull --rebase origin main` + `unzip` + `git add` + `git commit` + `git push origin main` (arahan `git clone` hanya untuk Fasa 0). Jika ada fail sedia ada yang diperlukan belum dilampirkan, minta pengguna salin ke folder `/sdcard/Download`.
 5. **Integriti CI/CD:** Jangan ubah `build.yml` atau padam `handoff.txt` tanpa arahan. Guna `[skip ci]` pada mesej commit jika hanya ubah dokumentasi. Pastikan `splits.abi` (`arm64-v8a`, `armeabi-v7a`) tidak bercanggah dengan `ndk.abiFilters` dan `-PversionCode` / `-PversionName` terus disokong.
-6. **Status Semakan Build Fasa 0:** Model `gemini-3.5-flash-lite` telah disahkan berjaya di endpoint `v1beta`. Sahkan pula kelulusan `:app:lintVitalRelease`, tandatangan APK Split ABI (`arm64-v8a` & `armeabi-v7a`), terbitan GitHub Release, dan kemas kini automatik `version.json` selepas push pembaikan XML ini.
+6. **Nota Fasa 2 (Akan Datang):** Dalam Fasa 1, gambar sementara dipadam sebaik OCR selesai (`sourceImagePath = null`). Untuk menyokong sub-tab `Asal` dan *bottom sheet* crop perkataan `< 0.70` di Fasa 2, kekalkan laluan fail imej sesi dalam `ocr_cache/` sepanjang paparan Pembaca dan padam selepas pengguna selesai/bersihkan cache.

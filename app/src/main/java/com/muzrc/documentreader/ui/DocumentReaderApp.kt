@@ -1,5 +1,10 @@
 package com.muzrc.documentreader.ui
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -7,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -18,11 +24,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -30,13 +43,29 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.muzrc.documentreader.R
+import com.muzrc.documentreader.ocr.DocumentScannerHelper
+import com.muzrc.documentreader.ocr.ImageCacheManager
+import com.muzrc.documentreader.ocr.LayoutOrderMode
+import com.muzrc.documentreader.ocr.MlKitOcrEngine
+import com.muzrc.documentreader.ocr.OcrEngine
+import com.muzrc.documentreader.ocr.OcrPageResult
+import com.muzrc.documentreader.ocr.OcrSessionResult
+import com.muzrc.documentreader.ocr.PendingScanPage
+import com.muzrc.documentreader.ocr.findActivity
 import com.muzrc.documentreader.ui.navigation.Screen
 import com.muzrc.documentreader.ui.screens.DocumentsScreen
 import com.muzrc.documentreader.ui.screens.HomeScreen
+import com.muzrc.documentreader.ui.screens.OcrResultScreen
+import com.muzrc.documentreader.ui.screens.PreviewCropScreen
 import com.muzrc.documentreader.ui.screens.SettingsScreen
 import com.muzrc.documentreader.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,11 +73,32 @@ fun DocumentReaderApp(
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit
 ) {
+    val context = LocalContext.current
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: Screen.Home.route
+
+    val ocrEngine: OcrEngine = remember { MlKitOcrEngine() }
+    DisposableEffect(ocrEngine) {
+        onDispose { ocrEngine.close() }
+    }
+
+    var defaultLayoutMode by remember { mutableStateOf(LayoutOrderMode.COLUMN_ARTICLE) }
+    var activeLayoutMode by remember { mutableStateOf(LayoutOrderMode.COLUMN_ARTICLE) }
+    var cacheSizeBytes by remember { mutableLongStateOf(0L) }
+
+    val pendingPages = remember { mutableStateListOf<PendingScanPage>() }
+    var pendingSourceLabel by remember { mutableStateOf("Imbasan Dokumen") }
+    var isOcrRunning by remember { mutableStateOf(false) }
+    var ocrProgressText by remember { mutableStateOf("") }
+
+    val recentSessions = remember { mutableStateListOf<OcrSessionResult>() }
+    var activeSession by remember { mutableStateOf<OcrSessionResult?>(null) }
+
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var appendToPreview by remember { mutableStateOf(false) }
 
     val showMessage: (String) -> Unit = { msg ->
         scope.launch {
@@ -57,6 +107,212 @@ fun DocumentReaderApp(
         }
     }
 
+    val refreshCacheSize: () -> Unit = {
+        scope.launch {
+            cacheSizeBytes = ImageCacheManager.getCacheSizeBytes(context)
+        }
+    }
+
+    // Auto-bersih fail gambar lama dalam cache semasa aplikasi dibuka
+    LaunchedEffect(Unit) {
+        ImageCacheManager.cleanupStaleCache(context)
+        cacheSizeBytes = ImageCacheManager.getCacheSizeBytes(context)
+    }
+
+    val navigateToPreview: () -> Unit = {
+        if (currentRoute != Screen.Preview.route) {
+            navController.navigate(Screen.Preview.route) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    // 1. Launcher Kamera Biasa (Fallback)
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val capturedFile = pendingCameraFile
+        pendingCameraFile = null
+        if (!success || capturedFile == null || !capturedFile.exists()) {
+            capturedFile?.delete()
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            runCatching {
+                val normalized = ImageCacheManager.normalizeCachedFile(context, capturedFile)
+                if (!appendToPreview) {
+                    val oldPaths = pendingPages.map { it.imagePath }
+                    pendingPages.clear()
+                    ImageCacheManager.deleteFiles(oldPaths)
+                    pendingSourceLabel = "Kamera"
+                    activeLayoutMode = defaultLayoutMode
+                }
+                pendingPages.add(PendingScanPage(imagePath = normalized.absolutePath))
+                refreshCacheSize()
+                navigateToPreview()
+            }.onFailure { err ->
+                showMessage("Gagal memproses foto kamera: ${err.localizedMessage ?: "Ralat tidak diketahui"}")
+            }
+        }
+    }
+
+    val launchFallbackCamera: (Boolean) -> Unit = { append ->
+        runCatching {
+            appendToPreview = append
+            val (file, uri) = ImageCacheManager.createCameraCaptureFile(context)
+            pendingCameraFile = file
+            cameraLauncher.launch(uri)
+        }.onFailure { err ->
+            showMessage("Tidak dapat membuka kamera: ${err.localizedMessage ?: "Tiada aplikasi kamera"}")
+        }
+    }
+
+    // 2. Launcher ML Kit Document Scanner
+    val scannerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { activityResult ->
+        if (activityResult.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(activityResult.data)
+        val scannedPages = scanResult?.pages.orEmpty()
+        if (scannedPages.isEmpty()) {
+            showMessage("Tiada halaman diimbas.")
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            runCatching {
+                val oldPaths = pendingPages.map { it.imagePath }
+                pendingPages.clear()
+                ImageCacheManager.deleteFiles(oldPaths)
+
+                scannedPages.forEach { page ->
+                    val cached = ImageCacheManager.importUriToCache(context, page.imageUri)
+                    pendingPages.add(PendingScanPage(imagePath = cached.absolutePath))
+                }
+                pendingSourceLabel = "Pengimbas Dokumen"
+                activeLayoutMode = defaultLayoutMode
+                refreshCacheSize()
+                navigateToPreview()
+            }.onFailure { err ->
+                showMessage("Gagal memuatkan hasil imbasan: ${err.localizedMessage ?: "Ralat"}")
+            }
+        }
+    }
+
+    val launchDocumentScanner: () -> Unit = {
+        val activity = context.findActivity()
+        if (activity == null) {
+            launchFallbackCamera(false)
+        } else {
+            DocumentScannerHelper.requestScanIntent(
+                activity = activity,
+                onReady = { intentSender ->
+                    scannerLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                },
+                onFallbackRequired = {
+                    showMessage("Pengimbas ML Kit tidak tersedia — bertukar ke kamera biasa.")
+                    launchFallbackCamera(false)
+                }
+            )
+        }
+    }
+
+    // 3. Launcher Pilih Gambar Galeri (sokong berbilang halaman)
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                if (!appendToPreview) {
+                    val oldPaths = pendingPages.map { it.imagePath }
+                    pendingPages.clear()
+                    ImageCacheManager.deleteFiles(oldPaths)
+                    pendingSourceLabel = "Galeri"
+                    activeLayoutMode = defaultLayoutMode
+                }
+                uris.forEach { uri ->
+                    val cached = ImageCacheManager.importUriToCache(context, uri)
+                    pendingPages.add(PendingScanPage(imagePath = cached.absolutePath))
+                }
+                refreshCacheSize()
+                navigateToPreview()
+            }.onFailure { err ->
+                showMessage("Gagal mengimport gambar: ${err.localizedMessage ?: "Ralat"}")
+            }
+        }
+    }
+
+    val launchGalleryPicker: (Boolean) -> Unit = { append ->
+        appendToPreview = append
+        galleryLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    val runOcrOnPendingPages: () -> Unit = {
+        if (pendingPages.isNotEmpty() && !isOcrRunning) {
+            scope.launch {
+                isOcrRunning = true
+                val snapshot = pendingPages.toList()
+                val pageResults = mutableListOf<OcrPageResult>()
+                val pathsToCleanup = mutableSetOf<String>()
+
+                val ocrAttempt = runCatching {
+                    snapshot.forEachIndexed { idx, pending ->
+                        ocrProgressText = "Memproses halaman ${idx + 1} daripada ${snapshot.size}..."
+                        pathsToCleanup.add(pending.imagePath)
+                        val (bitmap, preparedFile) = ImageCacheManager.prepareBitmapForOcr(context, pending)
+                        pathsToCleanup.add(preparedFile.absolutePath)
+                        try {
+                            val result = ocrEngine.recognize(
+                                bitmap = bitmap,
+                                pageIndex = idx,
+                                sourceImagePath = null
+                            )
+                            pageResults.add(result)
+                        } finally {
+                            if (!bitmap.isRecycled) {
+                                bitmap.recycle()
+                            }
+                        }
+                    }
+
+                    val timestamp = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date())
+                    OcrSessionResult(
+                        title = "$pendingSourceLabel • $timestamp",
+                        sourceLabel = pendingSourceLabel,
+                        engineName = ocrEngine.displayName,
+                        pages = pageResults,
+                        layoutMode = activeLayoutMode
+                    )
+                }
+
+                // Auto-padam gambar sementara sebaik OCR selesai
+                ImageCacheManager.deleteFiles(pathsToCleanup)
+                pendingPages.clear()
+                isOcrRunning = false
+                ocrProgressText = ""
+                refreshCacheSize()
+
+                ocrAttempt.onSuccess { session ->
+                    activeSession = session
+                    recentSessions.add(0, session)
+                    if (recentSessions.size > 15) {
+                        recentSessions.removeAt(recentSessions.lastIndex)
+                    }
+                    navController.navigate(Screen.Result.route) {
+                        popUpTo(Screen.Home.route) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                }.onFailure { err ->
+                    showMessage("OCR gagal: ${err.localizedMessage ?: "Sila cuba lagi."}")
+                }
+            }
+        }
+    }
+
+    val isMainTab = currentRoute in Screen.bottomTabs.map { it.route }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -64,12 +320,37 @@ fun DocumentReaderApp(
                     val heading = when (currentRoute) {
                         Screen.Documents.route -> "Dokumen"
                         Screen.Settings.route -> "Tetapan & Privasi"
+                        Screen.Preview.route -> "Pratonton & Crop"
+                        Screen.Result.route -> "Hasil OCR"
                         else -> "Document-Reader"
                     }
                     Text(
                         text = heading,
                         style = MaterialTheme.typography.titleLarge
                     )
+                },
+                navigationIcon = {
+                    if (!isMainTab) {
+                        IconButton(
+                            onClick = {
+                                if (currentRoute == Screen.Preview.route && !isOcrRunning) {
+                                    val paths = pendingPages.map { it.imagePath }
+                                    pendingPages.clear()
+                                    scope.launch {
+                                        ImageCacheManager.deleteFiles(paths)
+                                        refreshCacheSize()
+                                    }
+                                }
+                                navController.popBackStack()
+                            },
+                            enabled = !isOcrRunning
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_back),
+                                contentDescription = "Kembali"
+                            )
+                        }
+                    }
                 },
                 actions = {
                     // Cip status privasi (Hijau/Teal = Offline Tempatan)
@@ -104,36 +385,38 @@ fun DocumentReaderApp(
             )
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
-                Screen.bottomTabs.forEach { screen ->
-                    val selected = currentRoute == screen.route
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            navController.navigate(screen.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+            if (isMainTab) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    Screen.bottomTabs.forEach { screen ->
+                        val selected = currentRoute == screen.route
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(screen.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
+                            },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(id = screen.iconRes),
+                                    contentDescription = screen.title,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = screen.title,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
                             }
-                        },
-                        icon = {
-                            Icon(
-                                painter = painterResource(id = screen.iconRes),
-                                contentDescription = screen.title,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = screen.title,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    )
+                        )
+                    }
                 }
             }
         },
@@ -146,16 +429,93 @@ fun DocumentReaderApp(
             modifier = Modifier.padding(innerPadding)
         ) {
             composable(Screen.Home.route) {
-                HomeScreen(onActionClick = showMessage)
+                HomeScreen(
+                    recentSessions = recentSessions,
+                    onScanDocumentClick = launchDocumentScanner,
+                    onFallbackCameraClick = { launchFallbackCamera(false) },
+                    onPickGalleryClick = { launchGalleryPicker(false) },
+                    onOpenPdfClick = {
+                        showMessage("Pembaca PDF hibrid (PDFBox-Android + PdfRenderer) akan diaktifkan dalam Fasa 3.")
+                    },
+                    onOpenSession = { session ->
+                        activeSession = session
+                        activeLayoutMode = session.layoutMode
+                        navController.navigate(Screen.Result.route) {
+                            launchSingleTop = true
+                        }
+                    }
+                )
             }
             composable(Screen.Documents.route) {
                 DocumentsScreen()
             }
             composable(Screen.Settings.route) {
+                LaunchedEffect(Unit) { refreshCacheSize() }
                 SettingsScreen(
                     themeMode = themeMode,
                     onThemeModeChange = onThemeModeChange,
+                    defaultLayoutMode = defaultLayoutMode,
+                    onDefaultLayoutModeChange = {
+                        defaultLayoutMode = it
+                        activeLayoutMode = it
+                    },
+                    cacheSizeBytes = cacheSizeBytes,
+                    onClearCacheClick = {
+                        scope.launch {
+                            val freed = ImageCacheManager.clearAllCache(context)
+                            refreshCacheSize()
+                            showMessage("Cache dibersihkan (${ImageCacheManager.formatBytes(freed)} dikosongkan).")
+                        }
+                    },
                     onInfoClick = showMessage
+                )
+            }
+            composable(Screen.Preview.route) {
+                PreviewCropScreen(
+                    pages = pendingPages,
+                    layoutMode = activeLayoutMode,
+                    isProcessing = isOcrRunning,
+                    processingProgressText = ocrProgressText,
+                    onLayoutModeChange = { activeLayoutMode = it },
+                    onUpdatePage = { index, updated ->
+                        if (index in pendingPages.indices) {
+                            pendingPages[index] = updated
+                        }
+                    },
+                    onRemovePage = { index ->
+                        if (index in pendingPages.indices) {
+                            val removed = pendingPages.removeAt(index)
+                            scope.launch {
+                                ImageCacheManager.deleteFiles(listOf(removed.imagePath))
+                                refreshCacheSize()
+                            }
+                        }
+                    },
+                    onAddFromGallery = { launchGalleryPicker(true) },
+                    onAddFromCamera = { launchFallbackCamera(true) },
+                    onRunOcr = runOcrOnPendingPages,
+                    onCancel = {
+                        val paths = pendingPages.map { it.imagePath }
+                        pendingPages.clear()
+                        scope.launch {
+                            ImageCacheManager.deleteFiles(paths)
+                            refreshCacheSize()
+                        }
+                        navController.popBackStack()
+                    }
+                )
+            }
+            composable(Screen.Result.route) {
+                OcrResultScreen(
+                    session = activeSession,
+                    layoutMode = activeLayoutMode,
+                    onLayoutModeChange = { newMode ->
+                        activeLayoutMode = newMode
+                        activeSession = activeSession?.copy(layoutMode = newMode)
+                    },
+                    onCopySuccess = showMessage,
+                    onScanAnother = launchDocumentScanner,
+                    onDone = { navController.popBackStack(Screen.Home.route, inclusive = false) }
                 )
             }
         }

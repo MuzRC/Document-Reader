@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,6 +18,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,12 +29,18 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.muzrc.documentreader.BuildConfig
 import com.muzrc.documentreader.R
+import com.muzrc.documentreader.ocr.ImageCacheManager
+import com.muzrc.documentreader.ocr.LayoutOrderMode
 import com.muzrc.documentreader.ui.theme.ThemeMode
 
 @Composable
 fun SettingsScreen(
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
+    defaultLayoutMode: LayoutOrderMode,
+    onDefaultLayoutModeChange: (LayoutOrderMode) -> Unit,
+    cacheSizeBytes: Long,
+    onClearCacheClick: () -> Unit,
     onInfoClick: (String) -> Unit
 ) {
     LazyColumn(
@@ -73,19 +81,32 @@ fun SettingsScreen(
                 accentColor = MaterialTheme.colorScheme.primary
             ) {
                 SettingRowItem(
-                    label = "Enjin Lalai",
-                    value = "ML Kit v2 Bundled (Fasa 1)"
+                    label = "Enjin Aktif",
+                    value = "ML Kit v2 Bundled (100% Offline, Skrip Latin)"
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 SettingRowItem(
                     label = "Ambang Keyakinan Rendah",
-                    value = "< 0.70 (highlight ambar)"
+                    value = "< 0.70 (highlight ambar lembut, teks tidak dibuang)"
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingRowItem(
-                    label = "Susunan Teks Lalai",
-                    value = "Kolum / Artikel (boleh tukar ke Jadual)"
+                Text(
+                    text = "Susunan Teks Lalai (Bounding Box):",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 6.dp)
+                ) {
+                    LayoutOrderMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = defaultLayoutMode == mode,
+                            onClick = { onDefaultLayoutModeChange(mode) },
+                            label = { Text(mode.label) }
+                        )
+                    }
+                }
             }
         }
 
@@ -138,7 +159,7 @@ fun SettingsScreen(
             ) {
                 SettingRowItem(
                     label = "Kebenaran Internet",
-                    value = "Tiada (Fasa 0–4)"
+                    value = "Tiada (disekat secara automatik di Manifest Fasa 0–4)"
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 SettingRowItem(
@@ -147,9 +168,24 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 SettingRowItem(
-                    label = "Pengurusan Cache & Sejarah",
-                    value = "Aktif bermula Fasa 4"
+                    label = "Cache Gambar Sementara OCR",
+                    value = "${ImageCacheManager.formatBytes(cacheSizeBytes)} (auto-bersih gambar lama aktif)"
                 )
+                OutlinedButton(
+                    onClick = onClearCacheClick,
+                    enabled = cacheSizeBytes > 0L,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_delete),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text("Bersihkan Cache Sekarang")
+                }
             }
         }
 
