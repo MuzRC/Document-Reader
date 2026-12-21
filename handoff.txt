@@ -1,6 +1,6 @@
 # HANDOFF: Document-Reader (Android OCR, PDF Hibrid & BYOK AI)
 
-## 0. Struktur Fail Repositori (Dikemaskini: Fasa 0)
+## 0. Struktur Fail Repositori (Dikemaskini: Fasa 0 — Pembaikan Lint Backup XML)
 ```
 Document-Reader/
 ├── .github/
@@ -72,7 +72,7 @@ Document-Reader/
 
 ## 2. Konfigurasi CI/CD & GitHub Secrets
 Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5 Repository Secrets:
-- `GEMINI_API_KEY` — EKSKLUSIF untuk menjana release notes Bahasa Melayu semasa CI/CD (Gemini 3.5 Flash Lite dengan fallback log asal). **DILARANG** dimasukkan ke dalam kod APK / `BuildConfig`.
+- `GEMINI_API_KEY` — EKSKLUSIF untuk menjana release notes Bahasa Melayu semasa CI/CD (Gemini 3.5 Flash Lite dengan fallback log asal — **disahkan berjaya pada endpoint `v1beta`**). **DILARANG** dimasukkan ke dalam kod APK / `BuildConfig`.
 - `KEYSTORE_BASE64` — Fail keystore release dalam format base64
 - `KEY_ALIAS`
 - `STORE_PASSWORD`
@@ -116,9 +116,11 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
    - **Skrin Pembaca & Penyunting (Fasa 2):** 3 sub-tab (`Teks`, `Ringkasan`, `Asal`) + bar tindakan melekat (`Salin`, `Kongsi`, `Eksport .txt/.md`, `Padam`).
 
 ## 4. Pelan 7 Fasa & Status Projek
-- [x] **Fasa 0 — Tapak Projek, Baiki `build.yml` & Kemas Kini `handoff.txt`** *(Siap dalam pakej zip Fasa 0; menunggu push & pengesahan build GitHub Actions pertama)*
-  - Ralat YAML, komen Node.js 24, `paths-ignore`, regex Python Langkah 2, `ert{}` Langkah 5, dan laluan APK bercantum Langkah 8/10 telah dibaiki.
+- [x] **Fasa 0 — Tapak Projek, Baiki `build.yml` & Kemas Kini `handoff.txt`** *(Pembaikan lint `FullBackupContent` siap; menunggu push & pengesahan penuh build + release GitHub Actions)*
+  - Ralat YAML, komen Node.js 24, `paths-ignore`, regex Python Langkah 2, `ert{}` Langkah 5, dan laluan APK bercantum Langkah 8/10 telah dibaiki.
   - Struktur projek Android Kotlin + Jetpack Compose + Material 3 (`minSdk 23`, `splits.abi`, dynamic version, tiada `INTERNET`), tema Sistem/Terang/Gelap, palet warna privasi, dan rangka 3 tab (`Utama`, `Dokumen`, `Tetapan`).
+  - **Ujian Build Pertama (`v1.0.6`):** Auto-versioning, janaan release notes `gemini-3.5-flash-lite` pada `v1beta`, nyahkod keystore, kompilasi Kotlin/DEX, dan `:app:packageRelease` disahkan lulus.
+  - **Pembaikan Lint (`:app:lintVitalRelease`):** Dibuang baris `<exclude domain="cache" path="." />` yang tidak sah daripada `backup_rules.xml` dan `data_extraction_rules.xml` (direktori cache memang dikecualikan secara automatik oleh Android), sambil mengekalkan pengecualian `sharedpref` bagi `secure_byok_prefs.xml`.
 - [ ] **Fasa 1 — Teras OCR Offline & Imbasan Dokumen** *(Dirancang)*
   - ML Kit v2 bundled (`16.0.1`), antara muka `OcrEngine`, Document Scanner + fallback kamera/galeri, skrin Pratonton, susunan `Bounding Box`, auto-bersih *cache*.
 - [ ] **Fasa 2 — Skrin Pembaca & Penyunting + Semakan BM** *(Dirancang)*
@@ -138,4 +140,4 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 3. **Janaan Berfasa:** Jangan ulang fail fasa terdahulu yang tidak berubah; kekalkan struktur direktori kecuali ada fail baharu/dipadam.
 4. **Arahan Termux:** Sertakan arahan gabungan `git pull --rebase origin main` + `unzip` + `git add` + `git commit` + `git push origin main` (arahan `git clone` hanya untuk Fasa 0). Jika ada fail sedia ada yang diperlukan belum dilampirkan, minta pengguna salin ke folder `/sdcard/Download`.
 5. **Integriti CI/CD:** Jangan ubah `build.yml` atau padam `handoff.txt` tanpa arahan. Guna `[skip ci]` pada mesej commit jika hanya ubah dokumentasi. Pastikan `splits.abi` (`arm64-v8a`, `armeabi-v7a`) tidak bercanggah dengan `ndk.abiFilters` dan `-PversionCode` / `-PversionName` terus disokong.
-6. **Semakan Build Pertama Fasa 0:** Pantau log Langkah 2 di GitHub Actions sama ada ID model `gemini-3.5-flash-lite` diterima terus oleh endpoint `v1beta` atau jatuh ke *fallback* log commit asal.
+6. **Status Semakan Build Fasa 0:** Model `gemini-3.5-flash-lite` telah disahkan berjaya di endpoint `v1beta`. Sahkan pula kelulusan `:app:lintVitalRelease`, tandatangan APK Split ABI (`arm64-v8a` & `armeabi-v7a`), terbitan GitHub Release, dan kemas kini automatik `version.json` selepas push pembaikan XML ini.

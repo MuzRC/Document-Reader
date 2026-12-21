@@ -2,10 +2,8 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="secure_byok_prefs.xml" />
-        <exclude domain="cache" path="." />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="secure_byok_prefs.xml" />
-        <exclude domain="cache" path="." />
     </device-transfer>
 </data-extraction-rules>
