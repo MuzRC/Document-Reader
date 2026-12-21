@@ -19,3 +19,6 @@
 -keep class * extends androidx.room.RoomDatabase
 -keep @androidx.room.Entity class *
 -keep class com.muzrc.documentreader.data.local.** { *; }
+
+# Fasa 5: BYOK AI & Keystore
+-keep class com.muzrc.documentreader.ai.** { *; }

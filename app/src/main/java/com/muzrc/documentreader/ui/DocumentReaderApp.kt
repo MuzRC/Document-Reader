@@ -48,6 +48,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.muzrc.documentreader.R
+import com.muzrc.documentreader.ai.ByokConnectionScope
+import com.muzrc.documentreader.ai.ByokSecureStorage
 import com.muzrc.documentreader.data.local.DocumentEntity
 import com.muzrc.documentreader.data.local.DocumentRepository
 import com.muzrc.documentreader.data.local.PrivacyPreferences
@@ -96,6 +98,7 @@ fun DocumentReaderApp(
 
     val repository = remember(context) { DocumentRepository(context.applicationContext) }
     val privacyPrefs = remember(context) { PrivacyPreferences(context.applicationContext) }
+    val byokStorage = remember(context) { ByokSecureStorage(context.applicationContext) }
 
     val ocrEngine: OcrEngine = remember { MlKitOcrEngine() }
     DisposableEffect(ocrEngine) {
@@ -107,11 +110,12 @@ fun DocumentReaderApp(
     val recentDocuments by repository.observeRecent(limit = 5).collectAsState(initial = emptyList())
     val savedDocumentCount by repository.observeCount().collectAsState(initial = 0)
 
-    // Keutamaan Privasi & Bacaan
+    // Keutamaan Privasi, Bacaan & BYOK (Fasa 5a)
     var defaultLayoutMode by remember { mutableStateOf(privacyPrefs.getDefaultLayoutMode()) }
     var activeLayoutMode by remember { mutableStateOf(defaultLayoutMode) }
     var dontSaveHistory by remember { mutableStateOf(privacyPrefs.isDontSaveHistoryEnabled()) }
     var autoDeleteTempImages by remember { mutableStateOf(privacyPrefs.isAutoDeleteTempImagesEnabled()) }
+    var byokConfig by remember { mutableStateOf(byokStorage.loadConfig()) }
 
     var cacheSizeBytes by remember { mutableLongStateOf(0L) }
     var databaseSizeBytes by remember { mutableLongStateOf(0L) }
@@ -172,7 +176,6 @@ fun DocumentReaderApp(
         scope.launch {
             var finalSession = rawSession
 
-            // Jika suis Auto-Padam Gambar Sementara aktif, padam terus fail cache sebaik teks siap
             if (autoDeleteTempImages && finalSession.cachedImagePaths.isNotEmpty()) {
                 ImageCacheManager.deleteFiles(finalSession.cachedImagePaths)
                 finalSession = finalSession.copy(
@@ -214,6 +217,16 @@ fun DocumentReaderApp(
         activeLayoutMode = session.layoutMode
         navController.navigate(Screen.Result.route) {
             launchSingleTop = true
+        }
+    }
+
+    val navigateToSettingsTab: () -> Unit = {
+        navController.navigate(Screen.Settings.route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
         }
     }
 
@@ -584,6 +597,21 @@ fun DocumentReaderApp(
     val isMainTab = currentRoute in Screen.bottomTabs.map { it.route }
     val isBusy = isOcrRunning || isPdfProcessing || isInspectingPdf
 
+    val topBadgeContainer = when (byokConfig.connectionScope) {
+        ByokConnectionScope.OFFLINE -> MaterialTheme.colorScheme.primaryContainer
+        ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.secondaryContainer
+        ByokConnectionScope.CLOUD_BYOK -> MaterialTheme.colorScheme.tertiaryContainer
+    }
+    val topBadgeContent = when (byokConfig.connectionScope) {
+        ByokConnectionScope.OFFLINE -> MaterialTheme.colorScheme.onPrimaryContainer
+        ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.onSecondaryContainer
+        ByokConnectionScope.CLOUD_BYOK -> MaterialTheme.colorScheme.onTertiaryContainer
+    }
+    val topBadgeIcon = when (byokConfig.connectionScope) {
+        ByokConnectionScope.OFFLINE -> R.drawable.ic_offline
+        ByokConnectionScope.LAN_OLLAMA, ByokConnectionScope.CLOUD_BYOK -> R.drawable.ic_ai
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -630,9 +658,10 @@ fun DocumentReaderApp(
                     }
                 },
                 actions = {
+                    // Cip kod warna privasi dinamik: Hijau Offline / Biru LAN Ollama / Ambar Awan BYOK
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primaryContainer,
+                        color = topBadgeContainer,
                         modifier = Modifier.padding(end = 16.dp)
                     ) {
                         Row(
@@ -641,15 +670,15 @@ fun DocumentReaderApp(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.ic_offline),
-                                contentDescription = "Mod Offline",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                painter = painterResource(id = topBadgeIcon),
+                                contentDescription = byokConfig.connectionScope.fullLabel,
+                                tint = topBadgeContent,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "Offline",
+                                text = byokConfig.connectionScope.chipLabel,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                color = topBadgeContent
                             )
                         }
                     }
@@ -783,6 +812,22 @@ fun DocumentReaderApp(
                         autoDeleteTempImages = enabled
                         privacyPrefs.setAutoDeleteTempImagesEnabled(enabled)
                     },
+                    byokConfig = byokConfig,
+                    onSaveByokConfig = { updated ->
+                        runCatching {
+                            byokStorage.saveConfig(updated)
+                            byokConfig = byokStorage.loadConfig()
+                        }.onSuccess {
+                            showMessage("Tetapan BYOK disimpan dengan selamat (Keystore AES-GCM).")
+                        }.onFailure { err ->
+                            showMessage("Gagal menyulitkan kunci API: ${err.localizedMessage ?: "Ralat Keystore"}")
+                        }
+                    },
+                    onClearByokApiKey = {
+                        byokStorage.clearApiKey()
+                        byokConfig = byokStorage.loadConfig()
+                        showMessage("Kunci API tersimpan telah dipadam.")
+                    },
                     savedDocumentCount = savedDocumentCount,
                     databaseSizeBytes = databaseSizeBytes,
                     cacheSizeBytes = cacheSizeBytes,
@@ -865,6 +910,7 @@ fun DocumentReaderApp(
                 OcrResultScreen(
                     session = activeSession,
                     themeMode = themeMode,
+                    byokConfig = byokConfig,
                     onToggleWarmPaper = {
                         if (themeMode == ThemeMode.WARM_PAPER) {
                             onThemeModeChange(previousNonWarmTheme)
@@ -873,6 +919,7 @@ fun DocumentReaderApp(
                             onThemeModeChange(ThemeMode.WARM_PAPER)
                         }
                     },
+                    onOpenSettings = navigateToSettingsTab,
                     onUpdateSession = { updated ->
                         activeSession = updated
                         activeLayoutMode = updated.layoutMode

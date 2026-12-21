@@ -69,11 +69,14 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muzrc.documentreader.R
+import com.muzrc.documentreader.ai.ByokConfig
+import com.muzrc.documentreader.ai.ByokConnectionScope
 import com.muzrc.documentreader.ocr.ImageCacheManager
 import com.muzrc.documentreader.ocr.LayoutOrderMode
 import com.muzrc.documentreader.ocr.MalayTextReviewHelper
 import com.muzrc.documentreader.ocr.OcrSessionResult
 import com.muzrc.documentreader.ocr.TextReviewSuggestion
+import com.muzrc.documentreader.ui.components.AiSummaryBottomSheet
 import com.muzrc.documentreader.ui.components.LowConfidenceBottomSheet
 import com.muzrc.documentreader.ui.theme.ThemeMode
 import java.util.Locale
@@ -89,7 +92,9 @@ private enum class ReaderSubTab(val label: String) {
 fun OcrResultScreen(
     session: OcrSessionResult?,
     themeMode: ThemeMode,
+    byokConfig: ByokConfig,
     onToggleWarmPaper: () -> Unit,
+    onOpenSettings: () -> Unit,
     onUpdateSession: (OcrSessionResult) -> Unit,
     onCopySuccess: (String) -> Unit,
     onShareText: (String, String) -> Unit,
@@ -124,6 +129,7 @@ fun OcrResultScreen(
     var isEditMode by remember(session.id) { mutableStateOf(false) }
     var selectedLowConfIndex by remember(session.id) { mutableStateOf<Int?>(null) }
     var showBmSuggestions by remember(session.id) { mutableStateOf(false) }
+    var showAiSummarySheet by remember(session.id) { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
@@ -225,7 +231,21 @@ fun OcrResultScreen(
                 }
 
                 ReaderSubTab.SUMMARY -> {
-                    ReaderSummarySubTab(session = session)
+                    ReaderSummarySubTab(
+                        session = session,
+                        byokConfig = byokConfig,
+                        onOpenAiSummary = { showAiSummarySheet = true },
+                        onOpenSettings = onOpenSettings,
+                        onCopySummary = { summary ->
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Ringkasan ${session.title}", summary))
+                            onCopySuccess("Ringkasan disalin ke papan keratan.")
+                        },
+                        onClearSummary = {
+                            onUpdateSession(session.copy(summaryText = null))
+                            onCopySuccess("Ringkasan telah dipadam.")
+                        }
+                    )
                 }
 
                 ReaderSubTab.ORIGINAL -> {
@@ -281,6 +301,21 @@ fun OcrResultScreen(
                 )
             }
         }
+    }
+
+    // Bottom Sheet Ringkasan AI BYOK (Fasa 5a)
+    if (showAiSummarySheet) {
+        AiSummaryBottomSheet(
+            initialText = currentOutput.text,
+            byokConfig = byokConfig,
+            onSummaryGenerated = { summary ->
+                showAiSummarySheet = false
+                onUpdateSession(session.copy(summaryText = summary))
+                onCopySuccess("Ringkasan AI berjaya dijana & disimpan.")
+            },
+            onOpenSettings = onOpenSettings,
+            onDismiss = { showAiSummarySheet = false }
+        )
     }
 
     // Bottom Sheet semakan perkataan keyakinan rendah (< 0.70) bersama potongan crop gambar asal
@@ -359,7 +394,7 @@ fun OcrResultScreen(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Simpan sebagai Markdown (.md) + Metadata")
+                    Text("Simpan sebagai Markdown (.md) + Metadata & Ringkasan")
                 }
             }
         }
@@ -452,7 +487,6 @@ private fun ReaderTextSubTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Kad ringkas metadata
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -490,7 +524,6 @@ private fun ReaderTextSubTab(
             }
         }
 
-        // Bar cip kawalan: Mod Semak/Sunting, Kertas Suam, dan Susunan Bounding Box
         item {
             Row(
                 modifier = Modifier
@@ -537,7 +570,6 @@ private fun ReaderTextSubTab(
             }
         }
 
-        // Sepanduk perkataan keyakinan rendah (< 0.70) + butang semak 1 per 1
         if (currentOutput.lowConfidenceSpans.isNotEmpty() && !isEditMode) {
             item {
                 Surface(
@@ -577,7 +609,6 @@ private fun ReaderTextSubTab(
             }
         }
 
-        // Kad Semakan BM (Cadangan Format RM, Tarikh, Bulan BM & 0/O)
         if (bmSuggestions.isNotEmpty()) {
             item {
                 Card(
@@ -656,7 +687,6 @@ private fun ReaderTextSubTab(
             }
         }
 
-        // Kawasan Teks Utama (Mod Semak Interaktif atau Mod Sunting Penuh + Tajuk)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -744,11 +774,27 @@ private fun ReaderTextSubTab(
 
 @Composable
 private fun ReaderSummarySubTab(
-    session: OcrSessionResult
+    session: OcrSessionResult,
+    byokConfig: ByokConfig,
+    onOpenAiSummary: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onCopySummary: (String) -> Unit,
+    onClearSummary: () -> Unit
 ) {
     val activeText = session.activeText()
     val stats = remember(activeText) {
         MalayTextReviewHelper.computeStats(activeText)
+    }
+
+    val byokCardBg = when (byokConfig.connectionScope) {
+        ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.secondaryContainer
+        ByokConnectionScope.CLOUD_BYOK -> MaterialTheme.colorScheme.tertiaryContainer
+        ByokConnectionScope.OFFLINE -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val byokCardFg = when (byokConfig.connectionScope) {
+        ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.onSecondaryContainer
+        ByokConnectionScope.CLOUD_BYOK -> MaterialTheme.colorScheme.onTertiaryContainer
+        ByokConnectionScope.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     LazyColumn(
@@ -756,6 +802,82 @@ private fun ReaderSummarySubTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Kad Tindakan Ringkasan AI (BYOK Fasa 5a)
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = byokCardBg,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ai),
+                                contentDescription = null,
+                                tint = byokCardFg,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Ringkasan Teks AI (BYOK)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = byokCardFg
+                            )
+                        }
+                        Text(
+                            text = byokConfig.connectionScope.chipLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = byokCardFg
+                        )
+                    }
+
+                    if (byokConfig.isReadyForRequests) {
+                        Text(
+                            text = "Sedia menggunakan ${byokConfig.provider.label} (${byokConfig.modelName}). Pratonton teks & Tapis Pantas [DISOROK] tersedia sebelum menghantar.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = byokCardFg.copy(alpha = 0.92f)
+                        )
+                        Button(
+                            onClick = onOpenAiSummary,
+                            enabled = activeText.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                if (session.summaryText.isNullOrBlank()) {
+                                    "Jana Ringkasan AI"
+                                } else {
+                                    "Jana Semula Ringkasan AI"
+                                }
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Ciri BYOK AI dimatikan secara lalai. Aktifkan dan masukkan kunci Google Gemini API atau pelayan Ollama LAN anda di Tetapan.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = byokCardFg.copy(alpha = 0.92f)
+                        )
+                        OutlinedButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Tetapkan AI & BYOK")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Paparan Ringkasan AI yang telah dijana & disimpan
         if (!session.summaryText.isNullOrBlank()) {
             item {
                 Card(
@@ -767,13 +889,27 @@ private fun ReaderSummarySubTab(
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = "Ringkasan Disimpan",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Hasil Ringkasan",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { onCopySummary(session.summaryText) }) {
+                                    Text("Salin")
+                                }
+                                TextButton(onClick = onClearSummary) {
+                                    Text("Padam", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
                         Text(
                             text = session.summaryText,
                             style = MaterialTheme.typography.bodyLarge,
@@ -797,7 +933,7 @@ private fun ReaderSummarySubTab(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Ringkasan Pantas (100% Offline)",
+                        text = "Statistik Pantas (100% Offline)",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -856,30 +992,6 @@ private fun ReaderSummarySubTab(
                             )
                         }
                     }
-                }
-            }
-        }
-
-        item {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "Ringkasan AI (BYOK) — Fasa 5",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-                    Text(
-                        text = "Ringkasan pintar menggunakan kunci API sendiri (Google Gemini & serasi OpenAI / Ollama LAN) bersama Tapis Pantas maklumat sensitif akan diaktifkan pada Fasa 5. Buat masa ini aplikasi kekal 100% tanpa internet.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.9f)
-                    )
                 }
             }
         }
