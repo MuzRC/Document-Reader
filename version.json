@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.0.27",
-  "versionCode": 27,
-  "releaseNotes": "- Fasa 6: Jadikan ringkasan AI & Offline BM mod Auto tanpa had poin tetap",
-  "downloadUrl": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.27/Document-Reader-v1.0.27-arm64-v8a-signed.apk",
+  "latestVersion": "1.0.29",
+  "versionCode": 29,
+  "releaseNotes": "- Menambah fungsi untuk memuat naik fail baharu dengan lebih mudah.",
+  "downloadUrl": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.29/Document-Reader-v1.0.29-arm64-v8a-signed.apk",
   "downloadUrls": {
-    "arm64-v8a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.27/Document-Reader-v1.0.27-arm64-v8a-signed.apk",
-    "armeabi-v7a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.27/Document-Reader-v1.0.27-armeabi-v7a-signed.apk"
+    "arm64-v8a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.29/Document-Reader-v1.0.29-arm64-v8a-signed.apk",
+    "armeabi-v7a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.29/Document-Reader-v1.0.29-armeabi-v7a-signed.apk"
   },
-  "updatedAt": "2026-12-22T12:27:53.642171+00:00"
+  "updatedAt": "2026-12-22T13:05:45.993875+00:00"
 }
