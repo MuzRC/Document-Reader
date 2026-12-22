@@ -3,10 +3,11 @@ package com.muzrc.documentreader.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +53,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muzrc.documentreader.BuildConfig
 import com.muzrc.documentreader.R
@@ -67,6 +69,7 @@ import com.muzrc.documentreader.update.AppUpdateChecker
 import com.muzrc.documentreader.update.UpdateCheckResult
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     themeMode: ThemeMode,
@@ -98,6 +101,7 @@ fun SettingsScreen(
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var showTechDetails by remember { mutableStateOf(false) }
     val preferredAbi = remember { AppUpdateChecker.currentDevicePreferredAbi() }
 
     val openHttpsInBrowser: (String) -> Unit = { url ->
@@ -121,6 +125,18 @@ fun SettingsScreen(
     var isTestingConnection by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<ByokTestResult?>(null) }
 
+    // Lipat konfigurasi AI bila sudah sedia supaya skrin kekal lapang; buka automatik bila belum lengkap
+    var isAiConfigExpanded by remember {
+        mutableStateOf(byokConfig.isEnabled && !byokConfig.isReadyForRequests)
+    }
+    var isAdvancedUrlExpanded by remember {
+        mutableStateOf(
+            byokConfig.baseUrl.contains(',') ||
+                byokConfig.baseUrl.contains(' ') ||
+                (byokConfig.provider == AiProviderType.GEMINI && !byokConfig.baseUrl.startsWith("https://"))
+        )
+    }
+
     val draftConfig = ByokConfig(
         isEnabled = draftEnabled,
         provider = draftProvider,
@@ -130,28 +146,32 @@ fun SettingsScreen(
         enableAiImageExtraction = draftAiImageExtract
     )
 
+    val urlLooksSuspicious = draftBaseUrl.contains(',') ||
+        draftBaseUrl.trim().contains(' ') ||
+        draftBaseUrl.isBlank() ||
+        (draftProvider == AiProviderType.GEMINI && !draftBaseUrl.trim().startsWith("https://"))
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 1. Kad Penampilan & Bacaan (Tema + Susunan Teks Lalai)
         item {
             SettingsCard(
-                title = "Penampilan & Tema",
+                title = "Penampilan & Bacaan",
                 iconRes = R.drawable.ic_theme,
                 accentColor = MaterialTheme.colorScheme.primary
             ) {
                 Text(
-                    text = "Pilih tema paparan (termasuk Mod Kertas Suam untuk bacaan panjang):",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Tema paparan",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(top = 8.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
@@ -161,41 +181,18 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
-        }
 
-        item {
-            SettingsCard(
-                title = "OCR & Pembaca PDF",
-                iconRes = R.drawable.ic_ocr,
-                accentColor = MaterialTheme.colorScheme.primary
-            ) {
-                SettingRowItem(
-                    label = "Enjin OCR Aktif",
-                    value = "ML Kit v2 Bundled (Offline, Skrip Latin)"
-                )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingRowItem(
-                    label = "Pembaca PDF Hibrid",
-                    value = "PDFBox-Android (teks asli) + fallback automatik PdfRenderer -> ML Kit"
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingRowItem(
-                    label = "Ringkasan Ekstraktif & Semakan BM",
-                    value = "Offline (stopwords/stemming ringan BM, tanda ambar < 0.70 & cadangan RM/tarikh)"
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
                 Text(
-                    text = "Susunan Teks Lalai (Bounding Box):",
+                    text = "Susunan teks lalai",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(top = 6.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     LayoutOrderMode.entries.forEach { mode ->
                         FilterChip(
@@ -208,370 +205,469 @@ fun SettingsScreen(
             }
         }
 
+        // 2. Kad AI & BYOK (Boleh buka-tutup)
         item {
             val accent = when (draftConfig.connectionScope) {
                 ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.secondary
                 ByokConnectionScope.CLOUD_BYOK -> MaterialTheme.colorScheme.tertiary
                 ByokConnectionScope.OFFLINE -> MaterialTheme.colorScheme.primary
             }
+            val statusBadgeBg = when (draftConfig.connectionScope) {
+                ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.secondaryContainer
+                ByokConnectionScope.CLOUD_BYOK -> MaterialTheme.colorScheme.tertiaryContainer
+                ByokConnectionScope.OFFLINE -> MaterialTheme.colorScheme.surfaceVariant
+            }
+            val statusBadgeFg = when (draftConfig.connectionScope) {
+                ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.onSecondaryContainer
+                ByokConnectionScope.CLOUD_BYOK -> MaterialTheme.colorScheme.onTertiaryContainer
+                ByokConnectionScope.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
 
-            SettingsCard(
-                title = "AI & BYOK (Opt-In)",
-                iconRes = R.drawable.ic_ai,
-                accentColor = accent
-            ) {
-                SettingSwitchRow(
-                    label = "Aktifkan Ringkasan AI (BYOK)",
-                    description = "Mati secara lalai. Tiada data keluar selagi anda tidak menekan butang Hantar & Ringkas.",
-                    checked = draftEnabled,
-                    onCheckedChange = { enabled ->
-                        draftEnabled = enabled
-                        testResult = null
-                        onSetByokEnabled(enabled)
-                    }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ColorLegendChip(
-                        text = if (draftConfig.connectionScope == ByokConnectionScope.OFFLINE) "Aktif: Offline" else "Offline",
-                        container = MaterialTheme.colorScheme.primaryContainer,
-                        content = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    ColorLegendChip(
-                        text = if (draftConfig.connectionScope == ByokConnectionScope.LAN_OLLAMA) "Aktif: LAN Ollama" else "LAN Ollama",
-                        container = MaterialTheme.colorScheme.secondaryContainer,
-                        content = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    ColorLegendChip(
-                        text = if (draftConfig.connectionScope == ByokConnectionScope.CLOUD_BYOK) "Aktif: Awan BYOK" else "Awan BYOK",
-                        container = MaterialTheme.colorScheme.tertiaryContainer,
-                        content = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-                }
-
-                if (draftEnabled) {
-                    Spacer(modifier = Modifier.size(10.dp))
-
-                    Text(
-                        text = "Penyedia AI (Kunci Sendiri):",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(top = 6.dp)
-                    ) {
-                        AiProviderType.entries.forEach { provider ->
-                            FilterChip(
-                                selected = draftProvider == provider,
-                                onClick = {
-                                    if (draftProvider != provider) {
-                                        draftProvider = provider
-                                        draftBaseUrl = provider.defaultBaseUrl
-                                        draftModel = provider.defaultModel
-                                        // Asingkan kunci API mengikut penyedia supaya kunci Gemini tidak terbocor ke LAN/OpenAI
-                                        draftApiKey = onLoadProviderApiKey(provider)
-                                        showApiKey = false
-                                        testResult = null
-                                    }
-                                },
-                                label = { Text(provider.label) }
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = draftProvider.helperHint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
-                    )
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                    ) {
-                        if (draftProvider == AiProviderType.GEMINI) {
-                            SuggestionChip(
-                                onClick = {
-                                    draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
-                                    draftModel = "gemini-3.5-flash-lite"
-                                    testResult = null
-                                },
-                                label = { Text("3.5 Flash Lite (Lalai)") }
-                            )
-                            SuggestionChip(
-                                onClick = {
-                                    draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
-                                    draftModel = "gemini-3.1-flash-lite"
-                                    testResult = null
-                                },
-                                label = { Text("3.1 Flash Lite") }
-                            )
-                            SuggestionChip(
-                                onClick = {
-                                    draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
-                                    draftModel = "gemini-4-hydrogen"
-                                    testResult = null
-                                },
-                                label = { Text("Gemini 4 Hydrogen") }
-                            )
-                            SuggestionChip(
-                                onClick = {
-                                    draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
-                                    draftModel = "gemini-3.8-flash"
-                                    testResult = null
-                                },
-                                label = { Text("3.8 Flash") }
-                            )
-                            SuggestionChip(
-                                onClick = {
-                                    draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
-                                    draftModel = "gemma-4-31b-it"
-                                    testResult = null
-                                },
-                                label = { Text("Gemma 4 31B (Teks)") }
-                            )
-                        } else {
-                            SuggestionChip(
-                                onClick = {
-                                    draftBaseUrl = "http://192.168.1.100:11434/v1"
-                                    draftModel = "llama3.2-vision"
-                                    testResult = null
-                                },
-                                label = { Text("Ollama LAN Vision") }
-                            )
-                            SuggestionChip(
-                                onClick = {
-                                    draftBaseUrl = "https://api.openai.com/v1"
-                                    draftModel = "gpt-4o-mini"
-                                    testResult = null
-                                },
-                                label = { Text("OpenAI Cloud") }
-                            )
-                        }
-                    }
-
-                    if (draftConfig.isGemmaModel) {
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Nota Gemma 4 31B: Kuota harian sangat besar untuk ringkasan teks (chunk automatik 3,600 aksara bagi mematuhi had 16K TPM). Untuk ekstrak gambar/PDF, disyorkan guna Gemini 3.5 atau 3.1 Flash Lite.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.size(6.dp))
-
-                    OutlinedTextField(
-                        value = draftBaseUrl,
-                        onValueChange = {
-                            draftBaseUrl = it
-                            testResult = null
-                        },
-                        label = { Text("Base URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(modifier = Modifier.size(8.dp))
-
-                    OutlinedTextField(
-                        value = draftModel,
-                        onValueChange = {
-                            draftModel = it
-                            testResult = null
-                        },
-                        label = { Text("Nama Model") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(modifier = Modifier.size(8.dp))
-
-                    OutlinedTextField(
-                        value = draftApiKey,
-                        onValueChange = {
-                            draftApiKey = it
-                            testResult = null
-                        },
-                        label = {
-                            Text(
-                                if (draftConfig.isLanEndpoint) {
-                                    "Kunci API (Pilihan untuk Ollama LAN)"
-                                } else {
-                                    "Kunci API ${draftProvider.label} (AES-GCM)"
-                                }
-                            )
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            autoCorrectEnabled = false
-                        ),
-                        visualTransformation = if (showApiKey) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        trailingIcon = {
-                            IconButton(onClick = { showApiKey = !showApiKey }) {
-                                Icon(
-                                    painter = painterResource(
-                                        id = if (showApiKey) R.drawable.ic_visibility_off else R.drawable.ic_visibility
-                                    ),
-                                    contentDescription = if (showApiKey) "Sembunyi kunci" else "Tunjuk kunci",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        },
-                        supportingText = {
-                            Text("Diasingkan mengikut penyedia, disulitkan melalui Android Keystore (AES-GCM) & dikecualikan daripada Auto Backup.")
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    if (draftConfig.isCloudProvider) {
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Nota Free vs Paid Tier: Pada pelan API percuma (Free Tier), penyedia awan mungkin menyimpan atau menggunakan teks prompt untuk latihan model. Sila guna Tapis Pantas atau Ollama LAN untuk dokumen sensitif.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.size(10.dp))
-
+                    // Kepala kad sebaris dengan suis opt-in
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                isTestingConnection = true
-                                testResult = null
-                                scope.launch {
-                                    val res = ByokAiClient.testConnection(draftConfig)
-                                    testResult = res
-                                    isTestingConnection = false
-                                }
-                            },
-                            enabled = !isTestingConnection,
-                            modifier = Modifier.weight(1f)
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ai),
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            if (isTestingConnection) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "AI & BYOK",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
-                                Spacer(modifier = Modifier.size(6.dp))
-                                Text("Menguji...")
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = statusBadgeBg
+                                ) {
+                                    Text(
+                                        text = if (!draftEnabled) "Mati" else draftConfig.connectionScope.chipLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = statusBadgeFg,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (!draftEnabled) {
+                                    "Pilihan kunci sendiri — mati secara lalai."
+                                } else {
+                                    draftModel.ifBlank { "Model belum ditetapkan" }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Switch(
+                            checked = draftEnabled,
+                            onCheckedChange = { enabled ->
+                                draftEnabled = enabled
+                                if (enabled) isAiConfigExpanded = true
+                                testResult = null
+                                onSetByokEnabled(enabled)
+                            }
+                        )
+                    }
+
+                    if (draftEnabled) {
+                        HorizontalDivider()
+
+                        // Baris ringkasan + butang Ubah / Tutup
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            val providerShort = if (draftProvider == AiProviderType.GEMINI) {
+                                "Gemini"
+                            } else if (draftConfig.isLanEndpoint) {
+                                "Ollama LAN"
                             } else {
-                                Text("Uji Sambungan")
+                                "OpenAI Serasi"
+                            }
+                            val readyTag = if (draftConfig.isReadyForRequests) "Sedia" else "Perlu Kunci"
+                            Text(
+                                text = "$providerShort • $readyTag",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            TextButton(
+                                onClick = { isAiConfigExpanded = !isAiConfigExpanded },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(if (isAiConfigExpanded) "Tutup Tetapan" else "Ubah Tetapan")
                             }
                         }
 
-                        Button(
-                            onClick = { onSaveByokConfig(draftConfig) },
-                            enabled = !isTestingConnection,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Simpan Tetapan")
+                        if (urlLooksSuspicious && !isAiConfigExpanded) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Semak Base URL — nampak tidak sah atau bukan HTTPS.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(8.dp)
+                                )
+                            }
                         }
-                    }
 
-                    if (draftApiKey.isNotEmpty() || (draftProvider == byokConfig.provider && byokConfig.apiKey.isNotEmpty())) {
-                        TextButton(
-                            onClick = {
-                                draftApiKey = ""
-                                showApiKey = false
-                                testResult = null
-                                onClearByokApiKey(draftProvider)
-                            },
-                            modifier = Modifier.align(Alignment.End)
-                        ) {
+                        if (isAiConfigExpanded) {
                             Text(
-                                text = "Padam Kunci API (${draftProvider.label})",
-                                color = MaterialTheme.colorScheme.error
+                                text = "Penyedia",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                    }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(0.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                AiProviderType.entries.forEach { provider ->
+                                    FilterChip(
+                                        selected = draftProvider == provider,
+                                        onClick = {
+                                            if (draftProvider != provider) {
+                                                draftProvider = provider
+                                                draftBaseUrl = provider.defaultBaseUrl
+                                                draftModel = provider.defaultModel
+                                                draftApiKey = onLoadProviderApiKey(provider)
+                                                showApiKey = false
+                                                testResult = null
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                if (provider == AiProviderType.GEMINI) {
+                                                    "Google Gemini"
+                                                } else {
+                                                    "OpenAI / Ollama LAN"
+                                                }
+                                            )
+                                        }
+                                    )
+                                }
+                            }
 
-                    val res = testResult
-                    if (res != null) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (res.success) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.errorContainer
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp)
-                        ) {
                             Text(
-                                text = res.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (res.success) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                text = "Preset model",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(0.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (draftProvider == AiProviderType.GEMINI) {
+                                    SuggestionChip(
+                                        onClick = {
+                                            draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
+                                            draftModel = "gemini-3.5-flash-lite"
+                                            testResult = null
+                                        },
+                                        label = { Text("3.5 Flash Lite") }
+                                    )
+                                    SuggestionChip(
+                                        onClick = {
+                                            draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
+                                            draftModel = "gemini-3.1-flash-lite"
+                                            testResult = null
+                                        },
+                                        label = { Text("3.1 Flash Lite") }
+                                    )
+                                    SuggestionChip(
+                                        onClick = {
+                                            draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
+                                            draftModel = "gemini-4-hydrogen"
+                                            testResult = null
+                                        },
+                                        label = { Text("4 Hydrogen") }
+                                    )
+                                    SuggestionChip(
+                                        onClick = {
+                                            draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
+                                            draftModel = "gemini-3.8-flash"
+                                            testResult = null
+                                        },
+                                        label = { Text("3.8 Flash") }
+                                    )
+                                    SuggestionChip(
+                                        onClick = {
+                                            draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
+                                            draftModel = "gemma-4-31b-it"
+                                            testResult = null
+                                        },
+                                        label = { Text("Gemma 4 31B") }
+                                    )
                                 } else {
-                                    MaterialTheme.colorScheme.onErrorContainer
+                                    SuggestionChip(
+                                        onClick = {
+                                            draftBaseUrl = "http://192.168.1.100:11434/v1"
+                                            draftModel = "llama3.2-vision"
+                                            testResult = null
+                                        },
+                                        label = { Text("Ollama LAN Vision") }
+                                    )
+                                    SuggestionChip(
+                                        onClick = {
+                                            draftBaseUrl = "https://api.openai.com/v1"
+                                            draftModel = "gpt-4o-mini"
+                                            testResult = null
+                                        },
+                                        label = { Text("OpenAI Cloud") }
+                                    )
+                                }
+                            }
+
+                            if (draftConfig.isGemmaModel) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "Gemma 4 31B khusus ringkasan teks (chunk 3,600 aksara). Guna 3.5 / 3.1 Flash Lite untuk gambar.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = draftApiKey,
+                                onValueChange = {
+                                    draftApiKey = it
+                                    testResult = null
                                 },
-                                modifier = Modifier.padding(10.dp)
+                                label = {
+                                    Text(
+                                        when {
+                                            draftConfig.isLanEndpoint -> "Kunci API (Pilihan)"
+                                            draftProvider == AiProviderType.GEMINI -> "Kunci API Gemini"
+                                            else -> "Kunci API OpenAI"
+                                        }
+                                    )
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    autoCorrectEnabled = false
+                                ),
+                                visualTransformation = if (showApiKey) {
+                                    VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                trailingIcon = {
+                                    IconButton(onClick = { showApiKey = !showApiKey }) {
+                                        Icon(
+                                            painter = painterResource(
+                                                id = if (showApiKey) R.drawable.ic_visibility_off else R.drawable.ic_visibility
+                                            ),
+                                            contentDescription = if (showApiKey) "Sembunyi kunci" else "Tunjuk kunci",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                },
+                                supportingText = {
+                                    Text("Disulitkan AES-GCM & diasingkan ikut penyedia.")
+                                },
+                                modifier = Modifier.fillMaxWidth()
                             )
-                        }
-                    }
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-                    SettingSwitchRow(
-                        label = "Ekstrak Teks Gambar & PDF Guna AI",
-                        description = "Atas risiko sendiri (mati secara lalai). Munculkan butang ekstrak AI pada skrin Pratonton Gambar dan Pembaca PDF.",
-                        checked = draftAiImageExtract,
-                        onCheckedChange = { enabled ->
-                            draftAiImageExtract = enabled
-                            onSetAiImageExtractionEnabled(enabled)
-                        }
-                    )
+                            // Tetapan lanjutan (Base URL & Nama Model) terlipat secara lalai
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                TextButton(
+                                    onClick = { isAdvancedUrlExpanded = !isAdvancedUrlExpanded },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        if (isAdvancedUrlExpanded) {
+                                            "Sembunyi URL & Model"
+                                        } else {
+                                            "Tetapan Lanjutan (URL & Model)"
+                                        }
+                                    )
+                                }
 
-                    if (draftAiImageExtract) {
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                                if (draftApiKey.isNotEmpty() || (draftProvider == byokConfig.provider && byokConfig.apiKey.isNotEmpty())) {
+                                    TextButton(
+                                        onClick = {
+                                            draftApiKey = ""
+                                            showApiKey = false
+                                            testResult = null
+                                            onClearByokApiKey(draftProvider)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Padam Kunci",
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (isAdvancedUrlExpanded || urlLooksSuspicious) {
+                                OutlinedTextField(
+                                    value = draftBaseUrl,
+                                    onValueChange = {
+                                        draftBaseUrl = it
+                                        testResult = null
+                                    },
+                                    label = { Text("Base URL") },
+                                    singleLine = true,
+                                    isError = urlLooksSuspicious,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                OutlinedTextField(
+                                    value = draftModel,
+                                    onValueChange = {
+                                        draftModel = it
+                                        testResult = null
+                                    },
+                                    label = { Text("Nama Model") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            if (draftConfig.isCloudProvider) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "Nota Free Tier: Pelan percuma mungkin menggunakan teks prompt untuk latihan model. Guna Tapis Pantas untuk data sensitif.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        isTestingConnection = true
+                                        testResult = null
+                                        scope.launch {
+                                            val res = ByokAiClient.testConnection(draftConfig)
+                                            testResult = res
+                                            isTestingConnection = false
+                                        }
+                                    },
+                                    enabled = !isTestingConnection,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    if (isTestingConnection) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text("Uji...")
+                                    } else {
+                                        Text("Uji Sambungan")
+                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        onSaveByokConfig(draftConfig)
+                                        if (draftConfig.isReadyForRequests && !urlLooksSuspicious) {
+                                            isAiConfigExpanded = false
+                                        }
+                                    },
+                                    enabled = !isTestingConnection,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Simpan")
+                                }
+                            }
+
+                            val res = testResult
+                            if (res != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (res.success) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.errorContainer
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = res.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (res.success) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        },
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        SettingSwitchRow(
+                            label = "Ekstrak Gambar & PDF (AI)",
+                            description = "Atas risiko sendiri — maksimum 10 halaman PDF per sesi.",
+                            checked = draftAiImageExtract,
+                            onCheckedChange = { enabled ->
+                                draftAiImageExtract = enabled
+                                onSetAiImageExtractionEnabled(enabled)
+                            }
+                        )
+                        if (draftAiImageExtract) {
                             Text(
-                                text = "Amaran Risiko Sendiri: Apabila anda memilih Ekstrak Guna AI, gambar dokumen akan dibuang metadata EXIF, dikecilkan (~1440 px), dan dihantar secara inline ke model pilihan anda. PDF dihadkan maksimum 10 halaman setiap sesi.",
+                                text = "Gambar dibuang EXIF dan dikecilkan (~1440 px) sebelum dihantar inline.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.padding(10.dp)
+                                color = MaterialTheme.colorScheme.tertiary
                             )
                         }
                     }
@@ -579,6 +675,7 @@ fun SettingsScreen(
             }
         }
 
+        // 3. Kad Privasi & Storan (padat sebaris)
         item {
             SettingsCard(
                 title = "Privasi & Storan",
@@ -587,109 +684,59 @@ fun SettingsScreen(
             ) {
                 SettingSwitchRow(
                     label = "Jangan Simpan Sejarah",
-                    description = "Imbasan OCR dan PDF baharu tidak akan direkodkan ke pangkalan data Room tempatan.",
+                    description = "Imbasan baharu tidak direkodkan.",
                     checked = dontSaveHistory,
                     onCheckedChange = onDontSaveHistoryChange
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 SettingSwitchRow(
-                    label = "Auto-Padam Gambar Sementara Selepas OCR",
-                    description = "Padam imej cache serta-merta selepas teks siap diekstrak (tab Asal & crop rujukan dimatikan).",
+                    label = "Auto-Padam Gambar Sementara",
+                    description = "Buang imej cache selepas OCR (tab Asal dimatikan).",
                     checked = autoDeleteTempImages,
                     onCheckedChange = onAutoDeleteTempImagesChange
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingRowItem(
-                    label = "Kebenaran Internet",
-                    value = "Opt-In (Hanya digunakan apabila pengguna menekan butang AI atau Semak Kemas Kini)"
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingRowItem(
-                    label = "Sandaran Android Auto Backup",
-                    value = "Dimatikan & secure_byok_prefs.xml dikecualikan secara eksplisit"
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingRowItem(
-                    label = "Cache Gambar & PDF Sementara",
-                    value = "${ImageCacheManager.formatBytes(cacheSizeBytes)} (anggaran saiz storan sementara)"
-                )
-                OutlinedButton(
-                    onClick = onClearCacheClick,
-                    enabled = cacheSizeBytes > 0L,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_delete),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text("Bersihkan Cache (${ImageCacheManager.formatBytes(cacheSizeBytes)})")
-                }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-                SettingRowItem(
-                    label = "Sejarah Dokumen Tempatan (Room DB)",
-                    value = "$savedDocumentCount dokumen • ${ImageCacheManager.formatBytes(databaseSizeBytes)}"
+                StorageActionRow(
+                    label = "Cache Sementara",
+                    value = ImageCacheManager.formatBytes(cacheSizeBytes),
+                    buttonText = "Bersih",
+                    enabled = cacheSizeBytes > 0L,
+                    isDestructive = false,
+                    onClick = onClearCacheClick
                 )
-                OutlinedButton(
-                    onClick = { showClearHistoryDialog = true },
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                StorageActionRow(
+                    label = "Sejarah Dokumen",
+                    value = "$savedDocumentCount dokumen • ${ImageCacheManager.formatBytes(databaseSizeBytes)}",
+                    buttonText = "Padam",
                     enabled = savedDocumentCount > 0,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_delete),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text("Padam Semua Sejarah ($savedDocumentCount)")
-                }
+                    isDestructive = true,
+                    onClick = { showClearHistoryDialog = true }
+                )
             }
         }
 
-        // Fasa 6: Kad Info, Keserasian 16 KB & Semak Kemas Kini Manual (version.json)
+        // 4. Kad Info & Kemas Kini (butiran teknikal terlipat)
         item {
             SettingsCard(
                 title = "Info & Kemas Kini",
                 iconRes = R.drawable.ic_info,
                 accentColor = MaterialTheme.colorScheme.primary
             ) {
-                SettingRowItem(
-                    label = "Versi Aplikasi",
-                    value = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+                InlineInfoRow(
+                    label = "Versi",
+                    value = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
                 )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingRowItem(
-                    label = "ABI Peranti",
-                    value = preferredAbi
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingRowItem(
-                    label = "Keserasian Halaman Memori 16 KB",
-                    value = "jniLibs.useLegacyPackaging = false (sahkan APK guna scripts/check_16kb_alignment.py)"
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingRowItem(
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                InlineInfoRow(
                     label = "Pencipta",
                     value = "Musa Bin Sarudin (MuzRC)"
                 )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
-                Text(
-                    text = "Semakan dilakukan secara manual sahaja melalui version.json di GitHub (tiada semakan automatik).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.size(8.dp))
+                Spacer(modifier = Modifier.size(6.dp))
 
                 Button(
                     onClick = {
@@ -712,7 +759,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onPrimary
                         )
                         Spacer(modifier = Modifier.size(8.dp))
-                        Text("Menyemak version.json...")
+                        Text("Menyemak...")
                     } else {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_update),
@@ -720,67 +767,67 @@ fun SettingsScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.size(8.dp))
-                        Text("Semak Kemas Kini (Manual)")
+                        Text("Semak Kemas Kini")
                     }
                 }
 
                 when (val last = updateResult) {
                     is UpdateCheckResult.UpToDate -> {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp)
-                        ) {
-                            Text(
-                                text = "Terkini: v${last.currentVersionName} (disemak melalui ${last.sourceLabel}).",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
+                        Text(
+                            text = "Sudah terkini: v${last.currentVersionName}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
                     }
                     is UpdateCheckResult.UpdateAvailable -> {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp)
-                        ) {
-                            Text(
-                                text = "Versi baharu tersedia: v${last.release.latestVersionName} (ketik Semak atau buka GitHub Releases).",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
+                        Text(
+                            text = "Versi baharu tersedia: v${last.release.latestVersionName}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
                     }
                     is UpdateCheckResult.Error -> {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp)
-                        ) {
-                            Text(
-                                text = last.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
+                        Text(
+                            text = last.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
                     }
                     null -> Unit
                 }
 
-                TextButton(
-                    onClick = { openHttpsInBrowser(AppUpdateChecker.RELEASES_PAGE_URL) },
-                    modifier = Modifier.align(Alignment.End)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Buka Halaman GitHub Releases")
+                    TextButton(
+                        onClick = { showTechDetails = !showTechDetails },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text(if (showTechDetails) "Tutup Butiran Teknikal" else "Butiran Teknikal")
+                    }
+                    TextButton(
+                        onClick = { openHttpsInBrowser(AppUpdateChecker.RELEASES_PAGE_URL) },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text("GitHub Releases")
+                    }
+                }
+
+                if (showTechDetails) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    TechDetailRow("Enjin OCR", "ML Kit v2 Bundled (Offline, Skrip Latin)")
+                    TechDetailRow("PDF Hibrid", "PDFBox-Android + fallback PdfRenderer -> ML Kit")
+                    TechDetailRow("Ringkasan BM", "Ekstraktif offline (stopwords/stemming ringan, mod Auto)")
+                    TechDetailRow("ABI Peranti", preferredAbi)
+                    TechDetailRow("Halaman 16 KB", "jniLibs.useLegacyPackaging = false")
+                    TechDetailRow("Internet", "Opt-In (butang AI atau Semak Kemas Kini sahaja)")
+                    TechDetailRow("Sandaran", "Auto Backup mati; secure_byok_prefs.xml dikecualikan")
+                    TechDetailRow("Sumber Kemas Kini", "Manual melalui version.json di GitHub")
                 }
             }
         }
@@ -873,7 +920,7 @@ fun SettingsScreen(
             onDismissRequest = { showClearHistoryDialog = false },
             title = { Text("Padam semua sejarah dokumen?") },
             text = {
-                Text("Kesemua $savedDocumentCount dokumen yang disimpan dalam pangkalan data Room dan imej pratonton berkaitan akan dipadam kekal.")
+                Text("Kesemua $savedDocumentCount dokumen yang disimpan dalam storan tempatan dan imej pratonton berkaitan akan dipadam kekal.")
             },
             confirmButton = {
                 Button(
@@ -933,6 +980,97 @@ private fun SettingSwitchRow(
 }
 
 @Composable
+private fun StorageActionRow(
+    label: String,
+    value: String,
+    buttonText: String,
+    enabled: Boolean,
+    isDestructive: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            colors = if (isDestructive) {
+                ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            } else {
+                ButtonDefaults.outlinedButtonColors()
+            }
+        ) {
+            Text(buttonText)
+        }
+    }
+}
+
+@Composable
+private fun InlineInfoRow(
+    label: String,
+    value: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun TechDetailRow(
+    label: String,
+    value: String
+) {
+    Column(
+        modifier = Modifier.padding(vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 private fun SettingsCard(
     title: String,
     @DrawableRes iconRes: Int,
@@ -948,12 +1086,12 @@ private fun SettingsCard(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(bottom = 8.dp)
+                modifier = Modifier.padding(bottom = 4.dp)
             ) {
                 Icon(
                     painter = painterResource(id = iconRes),
@@ -969,43 +1107,5 @@ private fun SettingsCard(
             }
             content()
         }
-    }
-}
-
-@Composable
-private fun SettingRowItem(
-    label: String,
-    value: String
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun ColorLegendChip(
-    text: String,
-    container: Color,
-    content: Color
-) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = container
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = content,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
     }
 }

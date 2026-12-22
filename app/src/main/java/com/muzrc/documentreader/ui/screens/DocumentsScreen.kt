@@ -1,7 +1,7 @@
 package com.muzrc.documentreader.ui.screens
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,13 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muzrc.documentreader.R
@@ -88,7 +87,6 @@ fun DocumentsScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Kawasan Carian & Cip Tapis
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -97,23 +95,36 @@ fun DocumentsScreen(
         ) {
             if (dontSaveHistory) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.tertiaryContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "Suis Jangan Simpan Sejarah sedang aktif. Imbasan dan PDF baharu tidak akan direkodkan ke senarai ini.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_privacy),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Mod tanpa sejarah aktif — imbasan baharu tidak direkodkan.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Cari tajuk, isi teks atau ringkasan...") },
+                placeholder = { Text("Cari tajuk atau isi dokumen...") },
                 singleLine = true,
                 leadingIcon = {
                     Icon(
@@ -137,28 +148,73 @@ fun DocumentsScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // 4 pil tapis muat 1 baris penuh tanpa scroll melintang atau teks terpotong
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 DocumentSourceCategory.entries.forEach { category ->
                     val count = categoryCounts[category] ?: 0
-                    FilterChip(
-                        selected = selectedCategory == category,
+                    val baseLabel = when (category) {
+                        DocumentSourceCategory.ALL -> "Semua"
+                        DocumentSourceCategory.SCAN -> "Imbas"
+                        DocumentSourceCategory.GALLERY -> "Galeri"
+                        DocumentSourceCategory.PDF -> "PDF"
+                    }
+                    val displayLabel = if (count > 0 && category != DocumentSourceCategory.ALL) {
+                        "$baseLabel ($count)"
+                    } else if (category == DocumentSourceCategory.ALL && count > 0) {
+                        "$baseLabel ($count)"
+                    } else {
+                        baseLabel
+                    }
+                    val pillWeight = when (category) {
+                        DocumentSourceCategory.ALL -> 1.15f
+                        DocumentSourceCategory.SCAN -> 1.02f
+                        DocumentSourceCategory.GALLERY -> 1.02f
+                        DocumentSourceCategory.PDF -> 0.88f
+                    }
+                    val isSelected = selectedCategory == category
+
+                    Surface(
                         onClick = { selectedCategory = category },
-                        label = { Text("${category.label} ($count)") }
-                    )
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
+                        tonalElevation = if (isSelected) 0.dp else 1.dp,
+                        modifier = Modifier.weight(pillWeight)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 9.dp)
+                        ) {
+                            Text(
+                                text = displayLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
                 }
             }
 
             if (documents.isNotEmpty()) {
                 Text(
                     text = if (searchQuery.isBlank() && selectedCategory == DocumentSourceCategory.ALL) {
-                        "${documents.size} dokumen disimpan secara tempatan (Room DB)"
+                        "${documents.size} dokumen tersimpan"
                     } else {
-                        "Menunjukkan ${filteredDocuments.size} daripada ${documents.size} dokumen"
+                        "${filteredDocuments.size} daripada ${documents.size} dokumen"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -192,25 +248,26 @@ fun DocumentsScreen(
                                 ),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(32.dp)
                             )
                             Text(
                                 text = if (documents.isEmpty()) {
-                                    "Sejarah dokumen masih kosong"
+                                    "Sejarah dokumen kosong"
                                 } else {
-                                    "Tiada dokumen sepadan ditemui"
+                                    "Tiada dokumen sepadan"
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = if (documents.isEmpty()) {
-                                    "Semua hasil imbasan OCR dan bacaan PDF akan disimpan secara automatik dalam pangkalan data tempatan peranti ini."
+                                    "Hasil imbasan OCR dan bacaan PDF akan tersimpan di sini secara tempatan."
                                 } else {
-                                    "Cuba tukar kata kunci carian atau pilih tapis Semua."
+                                    "Cuba tukar kata kunci atau pilih tapis Semua."
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
                             )
                             if (documents.isNotEmpty() && (searchQuery.isNotBlank() || selectedCategory != DocumentSourceCategory.ALL)) {
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -220,7 +277,7 @@ fun DocumentsScreen(
                                         selectedCategory = DocumentSourceCategory.ALL
                                     }
                                 ) {
-                                    Text("Set Semula Carian & Tapis")
+                                    Text("Set Semula Carian")
                                 }
                             }
                         }
@@ -284,14 +341,11 @@ private fun SavedDocumentCard(
         .trim()
         .ifBlank { "(Tiada teks diekstrak)" }
 
-    val badgeContainer = when (document.sourceCategory) {
-        DocumentSourceCategory.PDF.key -> MaterialTheme.colorScheme.secondaryContainer
-        else -> MaterialTheme.colorScheme.primaryContainer
-    }
-    val badgeContent = when (document.sourceCategory) {
-        DocumentSourceCategory.PDF.key -> MaterialTheme.colorScheme.onSecondaryContainer
-        else -> MaterialTheme.colorScheme.onPrimaryContainer
-    }
+    val metaParts = buildList {
+        add(document.sourceLabel)
+        add("${document.pageCount} hal.")
+        if (document.isManuallyEdited) add("Disunting")
+    }.joinToString(" • ")
 
     Card(
         onClick = onClick,
@@ -306,7 +360,7 @@ private fun SavedDocumentCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -323,7 +377,7 @@ private fun SavedDocumentCard(
                 )
                 IconButton(
                     onClick = onDeleteClick,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_delete),
@@ -334,65 +388,13 @@ private fun SavedDocumentCard(
                 }
             }
 
-            // Bar Lencana Sumber & Status
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = badgeContainer
-                ) {
-                    Text(
-                        text = document.sourceLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = badgeContent,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Text(
-                        text = "${document.pageCount} Hal.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
-                }
-
-                if (document.isManuallyEdited) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Text(
-                            text = "Disunting",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-
-                if (!document.summaryText.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer
-                    ) {
-                        Text(
-                            text = "Ada Ringkasan",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-            }
+            Text(
+                text = metaParts,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
 
             Text(
                 text = snippet,
@@ -402,11 +404,30 @@ private fun SavedDocumentCard(
                 overflow = TextOverflow.Ellipsis
             )
 
-            Text(
-                text = formattedDate,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formattedDate,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                )
+                if (!document.summaryText.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer
+                    ) {
+                        Text(
+                            text = "Ringkasan",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

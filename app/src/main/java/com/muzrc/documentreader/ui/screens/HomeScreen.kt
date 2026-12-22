@@ -2,6 +2,7 @@ package com.muzrc.documentreader.ui.screens
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,7 +20,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muzrc.documentreader.R
 import com.muzrc.documentreader.data.local.DocumentEntity
-import com.muzrc.documentreader.data.local.DocumentSourceCategory
 import com.muzrc.documentreader.ocr.OcrSessionResult
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -57,52 +57,40 @@ fun HomeScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "Mod Tempatan Aktif (Tiada Internet)",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Text(
-                        text = "OCR offline ML Kit v2, Pembaca PDF Hibrid, Semakan BM, dan Sejarah Room berjalan 100% dalam peranti anda.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
-                    )
-                }
-            }
-        }
-
         if (dontSaveHistory) {
             item {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.tertiaryContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "Privasi: Suis Jangan Simpan Sejarah sedang aktif. Imbasan baharu tidak akan direkodkan.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_privacy),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Mod tanpa sejarah aktif — imbasan baharu tidak disimpan.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
 
         item {
-            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "Tindakan Pantas",
                 style = MaterialTheme.typography.titleMedium,
@@ -111,59 +99,59 @@ fun HomeScreen(
         }
 
         item {
-            ActionCard(
-                title = "Imbas Dokumen",
-                subtitle = "ML Kit Document Scanner dengan auto-crop & OCR tempatan",
-                badgeText = "Offline",
-                badgeContainer = MaterialTheme.colorScheme.primaryContainer,
-                badgeContent = MaterialTheme.colorScheme.onPrimaryContainer,
-                iconRes = R.drawable.ic_scan,
-                onClick = onScanDocumentClick
-            )
-        }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    QuickActionTile(
+                        title = "Imbas",
+                        subtitle = "Auto-crop OCR",
+                        iconRes = R.drawable.ic_scan,
+                        iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        onClick = onScanDocumentClick,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickActionTile(
+                        title = "Galeri",
+                        subtitle = "Foto & tangkapan",
+                        iconRes = R.drawable.ic_image,
+                        iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        onClick = onPickGalleryClick,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
-        item {
-            ActionCard(
-                title = "Pilih Gambar",
-                subtitle = "Import foto atau tangkapan skrin dari galeri + crop asas",
-                badgeText = "Offline",
-                badgeContainer = MaterialTheme.colorScheme.primaryContainer,
-                badgeContent = MaterialTheme.colorScheme.onPrimaryContainer,
-                iconRes = R.drawable.ic_image,
-                onClick = onPickGalleryClick
-            )
-        }
-
-        item {
-            ActionCard(
-                title = "Buka Fail PDF",
-                subtitle = "Ekstrak teks asli PDFBox & auto-fallback OCR untuk imbasan",
-                badgeText = "Offline",
-                badgeContainer = MaterialTheme.colorScheme.primaryContainer,
-                badgeContent = MaterialTheme.colorScheme.onPrimaryContainer,
-                iconRes = R.drawable.ic_pdf,
-                onClick = onOpenPdfClick
-            )
-        }
-
-        item {
-            OutlinedButton(
-                onClick = onFallbackCameraClick,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_camera),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.size(8.dp))
-                Text("Guna Kamera Biasa (Fallback + Crop Asas)")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    QuickActionTile(
+                        title = "PDF",
+                        subtitle = "Teks & imbasan",
+                        iconRes = R.drawable.ic_pdf,
+                        iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        onClick = onOpenPdfClick,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickActionTile(
+                        title = "Kamera",
+                        subtitle = "Tangkap terus",
+                        iconRes = R.drawable.ic_camera,
+                        iconContainer = MaterialTheme.colorScheme.surfaceVariant,
+                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = onFallbackCameraClick,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
         item {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -175,7 +163,10 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 if (recentDocuments.isNotEmpty()) {
-                    TextButton(onClick = onViewAllDocuments) {
+                    TextButton(
+                        onClick = onViewAllDocuments,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
                         Text("Lihat Semua")
                     }
                 }
@@ -186,54 +177,15 @@ fun HomeScreen(
             item(key = "ephemeral_${ephemeralSession.id}") {
                 val preview = ephemeralSession.activeText()
                     .replace('\n', ' ')
+                    .trim()
                     .ifBlank { "(Tiada teks dikesan)" }
-                Card(
-                    onClick = { onOpenEphemeralSession(ephemeralSession) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = ephemeralSession.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.tertiaryContainer
-                            ) {
-                                Text(
-                                    text = "Sementara",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = preview,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                RecentDocCard(
+                    title = ephemeralSession.title,
+                    meta = "${ephemeralSession.sourceLabel} • ${ephemeralSession.displayPageCount} hal.",
+                    snippet = preview,
+                    highlightBadge = "Sementara",
+                    onClick = { onOpenEphemeralSession(ephemeralSession) }
+                )
             }
         }
 
@@ -250,24 +202,24 @@ fun HomeScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp),
+                            .padding(horizontal = 20.dp, vertical = 24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_document),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(30.dp)
                         )
                         Text(
-                            text = "Belum ada dokumen diimbas",
+                            text = "Belum ada dokumen",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Mulakan dengan Imbas Dokumen, Pilih Gambar, atau Buka Fail PDF di atas. Hasil akan disimpan automatik dalam storan sejarah tempatan.",
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = "Pilih mana-mana tindakan di atas untuk mula membaca dokumen.",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -279,82 +231,85 @@ fun HomeScreen(
                     .replace('\n', ' ')
                     .trim()
                     .ifBlank { "(Tiada teks dikesan)" }
-                val badgeBg = if (doc.sourceCategory == DocumentSourceCategory.PDF.key) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer
-                }
-                val badgeFg = if (doc.sourceCategory == DocumentSourceCategory.PDF.key) {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                }
-
-                Card(
-                    onClick = { onOpenDocument(doc) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = doc.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = badgeBg
-                            ) {
-                                Text(
-                                    text = "${doc.sourceLabel} • ${doc.pageCount} Hal.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = badgeFg,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = preview,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = dateFormatter.format(Date(doc.updatedAtMillis)),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                        )
-                    }
-                }
+                val metaText = "${doc.sourceLabel} • ${doc.pageCount} hal. • ${dateFormatter.format(Date(doc.updatedAtMillis))}"
+                RecentDocCard(
+                    title = doc.title,
+                    meta = metaText,
+                    snippet = preview,
+                    highlightBadge = if (!doc.summaryText.isNullOrBlank()) "Ringkasan" else null,
+                    onClick = { onOpenDocument(doc) }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ActionCard(
+private fun QuickActionTile(
     title: String,
     subtitle: String,
-    badgeText: String,
-    badgeContainer: Color,
-    badgeContent: Color,
     @DrawableRes iconRes: Int,
+    iconContainer: Color,
+    iconTint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 104.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(11.dp),
+                color = iconContainer,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = title,
+                        tint = iconTint,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentDocCard(
+    title: String,
+    meta: String,
+    snippet: String,
+    highlightBadge: String?,
     onClick: () -> Unit
 ) {
     Card(
@@ -363,66 +318,57 @@ private fun ActionCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        )
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = badgeContainer,
-                modifier = Modifier.size(48.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(
-                        painter = painterResource(id = iconRes),
-                        contentDescription = title,
-                        tint = badgeContent,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (highlightBadge != null) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = badgeContainer
+                        color = MaterialTheme.colorScheme.tertiaryContainer
                     ) {
                         Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = badgeContent,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            text = highlightBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
+
+            Text(
+                text = snippet,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Text(
+                text = meta,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

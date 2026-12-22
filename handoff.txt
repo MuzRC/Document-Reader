@@ -1,6 +1,6 @@
 # HANDOFF: Document-Reader (Android OCR, PDF Hibrid & BYOK AI)
 
-## 0. Struktur Fail Repositori (Dikemaskini: Fasa 6 — Ringkasan Auto Tanpa Had Tetap Poin/Ayat)
+## 0. Struktur Fail Repositori (Dikemaskini: Fasa 6 — Kemasan UI Utama, Dokumen & Tetapan)
 ```
 Document-Reader/
 ├── .github/
@@ -185,6 +185,7 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
   - Fix startup `NullPointerException` pada `Screen.bottomTabs` (`Document-Reader-Fasa6-Fix-ScreenNpe.zip`).
   - Pemantapan sekuriti Kunci API BYOK (pengasingan kunci mengikut penyedia, validasi IPv4 LAN ketat, kunci HTTPS domain awan, sekatan redirect, penapisan `thought`, preset `gemini-3.5-flash-lite` / `3.1-flash-lite` / `4-hydrogen` / `3.8-flash` / `gemma-4-31b-it`, *chunking* pintar & pembaikan `MalayExtractiveSummarizer`) dibungkus dalam `Document-Reader-Fasa6-Fix-ByokSecurity-Summarizer.zip`.
   - Ringkasan Auto tanpa had poin/ayat tetap (`SummaryStyle.RINGKAS_5_POIN` -> label **`Poin Utama`**, `MalayExtractiveSummarizer.summarize(maxSentences = null)` mod `Auto` lalai di `OcrResultScreen.kt`) dibungkus dalam `Document-Reader-Fasa6-Fix-AutoSummaryLength.zip`.
+  - Kemasan UI lebih lapang (`HomeScreen.kt`: grid 2x2 tanpa kad status bercanggah; `DocumentsScreen.kt`: 4 pil tapis 1 baris penuh & metadata ringkas; `SettingsScreen.kt`: 4 kad kemas dengan `FlowRow`, akordion AI/URL lanjutan & `Butiran Teknikal` terlipat) dibungkus dalam `Document-Reader-Fasa6-Fix-UiKemaskini.zip`.
 
 ## 5. Arahan Kekal Untuk Agen / Pembangun Seterusnya
 1. **Format Penyerahan:** Sentiasa bungkus fail yang berubah/baharu dengan laluan penuh dalam satu fail `.zip`; jangan paparkan blok kod penuh atau kandungan fail teks dalam sembang. Kemas kini `handoff.txt` pada setiap fasa.
