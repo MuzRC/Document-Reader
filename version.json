@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.0.31",
-  "versionCode": 31,
-  "releaseNotes": "- Memuat naik fail baharu ke dalam aplikasi.",
-  "downloadUrl": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.31/Document-Reader-v1.0.31-arm64-v8a-signed.apk",
+  "latestVersion": "1.0.33",
+  "versionCode": 33,
+  "releaseNotes": "- Menambah ciri muat naik fail baharu ke dalam aplikasi.",
+  "downloadUrl": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.33/Document-Reader-v1.0.33-arm64-v8a-signed.apk",
   "downloadUrls": {
-    "arm64-v8a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.31/Document-Reader-v1.0.31-arm64-v8a-signed.apk",
-    "armeabi-v7a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.31/Document-Reader-v1.0.31-armeabi-v7a-signed.apk"
+    "arm64-v8a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.33/Document-Reader-v1.0.33-arm64-v8a-signed.apk",
+    "armeabi-v7a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.33/Document-Reader-v1.0.33-armeabi-v7a-signed.apk"
   },
-  "updatedAt": "2026-12-22T13:19:43.932296+00:00"
+  "updatedAt": "2026-12-22T13:31:54.736773+00:00"
 }
