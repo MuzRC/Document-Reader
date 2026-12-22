@@ -1,6 +1,5 @@
 package com.muzrc.documentreader.ui.components
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,9 +14,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -185,27 +187,69 @@ fun AiSummaryBottomSheet(
                 }
             }
 
-            // Cip Gaya Ringkasan
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Gaya Ringkasan:",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Dropdown Gaya Ringkasan
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                var styleMenuExpanded by remember { mutableStateOf(false) }
+
+                ExposedDropdownMenuBox(
+                    expanded = styleMenuExpanded,
+                    onExpandedChange = { if (!isGenerating) styleMenuExpanded = !styleMenuExpanded },
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    SummaryStyle.entries.forEach { style ->
-                        FilterChip(
-                            selected = selectedStyle == style,
-                            onClick = { if (!isGenerating) selectedStyle = style },
-                            label = { Text(style.label) }
-                        )
+                    OutlinedTextField(
+                        value = selectedStyle.label,
+                        onValueChange = {},
+                        readOnly = true,
+                        enabled = !isGenerating,
+                        singleLine = true,
+                        label = { Text("Gaya Ringkasan") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = styleMenuExpanded)
+                        },
+                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = !isGenerating)
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = styleMenuExpanded,
+                        onDismissRequest = { styleMenuExpanded = false }
+                    ) {
+                        SummaryStyle.entries.forEach { style ->
+                            val isSelected = selectedStyle == style
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = style.label,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                },
+                                trailingIcon = if (isSelected) {
+                                    {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_check),
+                                            contentDescription = "Dipilih",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    styleMenuExpanded = false
+                                    selectedStyle = style
+                                },
+                                contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                            )
+                        }
                     }
                 }
+
                 Text(
                     text = selectedStyle.shortDescription,
                     style = MaterialTheme.typography.bodySmall,

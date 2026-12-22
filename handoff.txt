@@ -1,6 +1,6 @@
 # HANDOFF: Document-Reader (Android OCR, PDF Hibrid & BYOK AI)
 
-## 0. Struktur Fail Repositori (Dikemaskini: Fasa 6 — Kemasan UI Utama, Dokumen & Tetapan)
+## 0. Struktur Fail Repositori (Dikemaskini: Fasa 6 — AGP 8.7.3 & Dropdown Menu UI)
 ```
 Document-Reader/
 ├── .github/
@@ -139,7 +139,7 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 
 **Nota Build:**
 - **Java JDK:** 21 (Zulu) | Bytecode Android target: Java 17
-- **Gradle:** 8.9 (`gradle/actions/setup-gradle@v4`, AGP `8.7.2`, Kotlin `2.0.21`, KSP `2.0.21-1.0.28`, Compose BOM `2024.10.01`)
+- **Gradle:** 8.9 (`gradle/actions/setup-gradle@v4`, AGP `8.7.3`, Kotlin `2.0.21`, KSP `2.0.21-1.0.28`, Compose BOM `2024.10.01`)
 - **Node.js:** `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true`
 - **Penamaan APK Akhir:**
   - `Document-Reader-v{VERSION}-arm64-v8a-signed.apk`
@@ -186,6 +186,7 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
   - Pemantapan sekuriti Kunci API BYOK (pengasingan kunci mengikut penyedia, validasi IPv4 LAN ketat, kunci HTTPS domain awan, sekatan redirect, penapisan `thought`, preset `gemini-3.5-flash-lite` / `3.1-flash-lite` / `4-hydrogen` / `3.8-flash` / `gemma-4-31b-it`, *chunking* pintar & pembaikan `MalayExtractiveSummarizer`) dibungkus dalam `Document-Reader-Fasa6-Fix-ByokSecurity-Summarizer.zip`.
   - Ringkasan Auto tanpa had poin/ayat tetap (`SummaryStyle.RINGKAS_5_POIN` -> label **`Poin Utama`**, `MalayExtractiveSummarizer.summarize(maxSentences = null)` mod `Auto` lalai di `OcrResultScreen.kt`) dibungkus dalam `Document-Reader-Fasa6-Fix-AutoSummaryLength.zip`.
   - Kemasan UI lebih lapang (`HomeScreen.kt`: grid 2x2 tanpa kad status bercanggah; `DocumentsScreen.kt`: 4 pil tapis 1 baris penuh & metadata ringkas; `SettingsScreen.kt`: 4 kad kemas dengan `FlowRow`, akordion AI/URL lanjutan & `Butiran Teknikal` terlipat) dibungkus dalam `Document-Reader-Fasa6-Fix-UiKemaskini.zip`.
+  - Kemas kini AGP `8.7.2` -> `8.7.3` (`build.gradle.kts` root) bagi membaiki amaran *lint* Issue #374488858 serta penukaran cip kepada menu *dropdown* (`SettingsScreen.kt`: Tema, Susunan teks, Penyedia & Model AI; `OcrResultScreen.kt`: menu `Paparan` & `Panjang ringkasan`; `AiSummaryBottomSheet.kt`: `Gaya Ringkasan`) dibungkus dalam `Document-Reader-Fasa6-Fix-Agp873-DropdownUi.zip`.
 
 ## 5. Arahan Kekal Untuk Agen / Pembangun Seterusnya
 1. **Format Penyerahan:** Sentiasa bungkus fail yang berubah/baharu dengan laluan penuh dalam satu fail `.zip`; jangan paparkan blok kod penuh atau kandungan fail teks dalam sembang. Kemas kini `handoff.txt` pada setiap fasa.

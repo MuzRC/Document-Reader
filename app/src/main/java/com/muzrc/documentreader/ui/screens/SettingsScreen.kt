@@ -6,8 +6,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,14 +25,17 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -69,7 +70,7 @@ import com.muzrc.documentreader.update.AppUpdateChecker
 import com.muzrc.documentreader.update.UpdateCheckResult
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     themeMode: ThemeMode,
@@ -163,45 +164,23 @@ fun SettingsScreen(
                 iconRes = R.drawable.ic_theme,
                 accentColor = MaterialTheme.colorScheme.primary
             ) {
-                Text(
-                    text = "Tema paparan",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
+                SettingsDropdownField(
+                    label = "Tema paparan",
+                    selectedText = themeMode.label,
+                    options = ThemeMode.entries.map { it to it.label },
+                    selectedOption = themeMode,
+                    onSelect = onThemeModeChange
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    ThemeMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = themeMode == mode,
-                            onClick = { onThemeModeChange(mode) },
-                            label = { Text(mode.label) }
-                        )
-                    }
-                }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                Spacer(modifier = Modifier.size(4.dp))
 
-                Text(
-                    text = "Susunan teks lalai",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
+                SettingsDropdownField(
+                    label = "Susunan teks lalai",
+                    selectedText = defaultLayoutMode.label,
+                    options = LayoutOrderMode.entries.map { it to it.label },
+                    selectedOption = defaultLayoutMode,
+                    onSelect = onDefaultLayoutModeChange
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    LayoutOrderMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = defaultLayoutMode == mode,
-                            onClick = { onDefaultLayoutModeChange(mode) },
-                            label = { Text(mode.label) }
-                        )
-                    }
-                }
             }
         }
 
@@ -343,112 +322,67 @@ fun SettingsScreen(
                         }
 
                         if (isAiConfigExpanded) {
-                            Text(
-                                text = "Penyedia",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(0.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                AiProviderType.entries.forEach { provider ->
-                                    FilterChip(
-                                        selected = draftProvider == provider,
-                                        onClick = {
-                                            if (draftProvider != provider) {
-                                                draftProvider = provider
-                                                draftBaseUrl = provider.defaultBaseUrl
-                                                draftModel = provider.defaultModel
-                                                draftApiKey = onLoadProviderApiKey(provider)
-                                                showApiKey = false
-                                                testResult = null
-                                            }
-                                        },
-                                        label = {
-                                            Text(
-                                                if (provider == AiProviderType.GEMINI) {
-                                                    "Google Gemini"
-                                                } else {
-                                                    "OpenAI / Ollama LAN"
-                                                }
-                                            )
-                                        }
-                                    )
+                            SettingsDropdownField(
+                                label = "Penyedia",
+                                selectedText = if (draftProvider == AiProviderType.GEMINI) {
+                                    "Google Gemini"
+                                } else {
+                                    "OpenAI / Ollama LAN"
+                                },
+                                options = AiProviderType.entries.map { provider ->
+                                    provider to if (provider == AiProviderType.GEMINI) {
+                                        "Google Gemini"
+                                    } else {
+                                        "OpenAI / Ollama LAN"
+                                    }
+                                },
+                                selectedOption = draftProvider,
+                                enabled = !isTestingConnection,
+                                onSelect = { provider ->
+                                    if (draftProvider != provider) {
+                                        draftProvider = provider
+                                        draftBaseUrl = provider.defaultBaseUrl
+                                        draftModel = provider.defaultModel
+                                        draftApiKey = onLoadProviderApiKey(provider)
+                                        showApiKey = false
+                                        testResult = null
+                                    }
                                 }
-                            }
-
-                            Text(
-                                text = "Preset model",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(0.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
+
+                            val modelPresets = remember(draftProvider) {
                                 if (draftProvider == AiProviderType.GEMINI) {
-                                    SuggestionChip(
-                                        onClick = {
-                                            draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
-                                            draftModel = "gemini-3.5-flash-lite"
-                                            testResult = null
-                                        },
-                                        label = { Text("3.5 Flash Lite") }
-                                    )
-                                    SuggestionChip(
-                                        onClick = {
-                                            draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
-                                            draftModel = "gemini-3.1-flash-lite"
-                                            testResult = null
-                                        },
-                                        label = { Text("3.1 Flash Lite") }
-                                    )
-                                    SuggestionChip(
-                                        onClick = {
-                                            draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
-                                            draftModel = "gemini-4-hydrogen"
-                                            testResult = null
-                                        },
-                                        label = { Text("4 Hydrogen") }
-                                    )
-                                    SuggestionChip(
-                                        onClick = {
-                                            draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
-                                            draftModel = "gemini-3.8-flash"
-                                            testResult = null
-                                        },
-                                        label = { Text("3.8 Flash") }
-                                    )
-                                    SuggestionChip(
-                                        onClick = {
-                                            draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
-                                            draftModel = "gemma-4-31b-it"
-                                            testResult = null
-                                        },
-                                        label = { Text("Gemma 4 31B") }
+                                    listOf(
+                                        ModelPreset("3.5 Flash Lite (Lalai)", AiProviderType.GEMINI.defaultBaseUrl, "gemini-3.5-flash-lite"),
+                                        ModelPreset("3.1 Flash Lite", AiProviderType.GEMINI.defaultBaseUrl, "gemini-3.1-flash-lite"),
+                                        ModelPreset("Gemini 4 Hydrogen", AiProviderType.GEMINI.defaultBaseUrl, "gemini-4-hydrogen"),
+                                        ModelPreset("3.8 Flash", AiProviderType.GEMINI.defaultBaseUrl, "gemini-3.8-flash"),
+                                        ModelPreset("Gemma 4 31B (Teks)", AiProviderType.GEMINI.defaultBaseUrl, "gemma-4-31b-it")
                                     )
                                 } else {
-                                    SuggestionChip(
-                                        onClick = {
-                                            draftBaseUrl = "http://192.168.1.100:11434/v1"
-                                            draftModel = "llama3.2-vision"
-                                            testResult = null
-                                        },
-                                        label = { Text("Ollama LAN Vision") }
-                                    )
-                                    SuggestionChip(
-                                        onClick = {
-                                            draftBaseUrl = "https://api.openai.com/v1"
-                                            draftModel = "gpt-4o-mini"
-                                            testResult = null
-                                        },
-                                        label = { Text("OpenAI Cloud") }
+                                    listOf(
+                                        ModelPreset("Ollama LAN Vision", "http://192.168.1.100:11434/v1", "llama3.2-vision"),
+                                        ModelPreset("Ollama LAN (Teks)", "http://192.168.1.100:11434/v1", "llama3.2"),
+                                        ModelPreset("OpenAI Cloud (gpt-4o-mini)", "https://api.openai.com/v1", "gpt-4o-mini")
                                     )
                                 }
                             }
+                            val matchedPreset = modelPresets.firstOrNull {
+                                it.modelName == draftModel.trim() &&
+                                    (draftProvider == AiProviderType.GEMINI || it.baseUrl == draftBaseUrl.trim())
+                            }
+                            SettingsDropdownField(
+                                label = "Model AI",
+                                selectedText = matchedPreset?.label ?: "Tersuai: ${draftModel.ifBlank { "(kosong)" }}",
+                                options = modelPresets.map { it to it.label },
+                                selectedOption = matchedPreset,
+                                enabled = !isTestingConnection,
+                                onSelect = { preset ->
+                                    draftBaseUrl = preset.baseUrl
+                                    draftModel = preset.modelName
+                                    testResult = null
+                                }
+                            )
 
                             if (draftConfig.isGemmaModel) {
                                 Surface(
@@ -1106,6 +1040,82 @@ private fun SettingsCard(
                 )
             }
             content()
+        }
+    }
+}
+
+private data class ModelPreset(
+    val label: String,
+    val baseUrl: String,
+    val modelName: String
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> SettingsDropdownField(
+    label: String,
+    selectedText: String,
+    options: List<Pair<T, String>>,
+    selectedOption: T?,
+    enabled: Boolean = true,
+    onSelect: (T) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { if (enabled) expanded = !expanded },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        OutlinedTextField(
+            value = selectedText,
+            onValueChange = {},
+            readOnly = true,
+            enabled = enabled,
+            singleLine = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+            modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = enabled)
+                .fillMaxWidth()
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            options.forEach { (value, optionLabel) ->
+                val isSelected = value == selectedOption
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = optionLabel,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    },
+                    trailingIcon = if (isSelected) {
+                        {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_check),
+                                contentDescription = "Dipilih",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(value)
+                    },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                )
+            }
         }
     }
 }

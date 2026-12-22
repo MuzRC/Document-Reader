@@ -27,9 +27,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -436,6 +441,7 @@ fun OcrResultScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReaderTextSubTab(
     session: OcrSessionResult,
@@ -528,11 +534,11 @@ private fun ReaderTextSubTab(
         }
 
         item {
+            var showDisplayMenu by remember { mutableStateOf(false) }
+
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FilterChip(
@@ -548,26 +554,72 @@ private fun ReaderTextSubTab(
                     label = { Text(if (isEditMode) "Selesai Sunting" else "Sunting") }
                 )
 
-                FilterChip(
-                    selected = themeMode == ThemeMode.WARM_PAPER,
-                    onClick = onToggleWarmPaper,
-                    leadingIcon = {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_theme),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = { Text("Kertas Suam") }
-                )
+                Box {
+                    val hasActiveDisplaySetting = themeMode == ThemeMode.WARM_PAPER
+                    FilterChip(
+                        selected = hasActiveDisplaySetting || showDisplayMenu,
+                        onClick = { showDisplayMenu = true },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_theme),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = showDisplayMenu)
+                        },
+                        label = { Text("Paparan") }
+                    )
 
-                if (canSwitchLayout) {
-                    LayoutOrderMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = session.layoutMode == mode,
-                            onClick = { onLayoutModeChange(mode) },
-                            label = { Text(mode.label) }
+                    DropdownMenu(
+                        expanded = showDisplayMenu,
+                        onDismissRequest = { showDisplayMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Kertas Suam") },
+                            trailingIcon = if (themeMode == ThemeMode.WARM_PAPER) {
+                                {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_check),
+                                        contentDescription = "Aktif",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                showDisplayMenu = false
+                                onToggleWarmPaper()
+                            }
                         )
+                        if (canSwitchLayout) {
+                            HorizontalDivider()
+                            LayoutOrderMode.entries.forEach { mode ->
+                                val isCurrentMode = session.layoutMode == mode
+                                DropdownMenuItem(
+                                    text = { Text("Susunan: ${mode.label}") },
+                                    trailingIcon = if (isCurrentMode) {
+                                        {
+                                            Icon(
+                                                painter = painterResource(id = R.drawable.ic_check),
+                                                contentDescription = "Aktif",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        showDisplayMenu = false
+                                        onLayoutModeChange(mode)
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -775,6 +827,7 @@ private fun ReaderTextSubTab(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReaderSummarySubTab(
     session: OcrSessionResult,
@@ -853,18 +906,79 @@ private fun ReaderSummarySubTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f)
                     )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    var lengthMenuExpanded by remember { mutableStateOf(false) }
+                    val lengthOptions = listOf<Pair<Int?, String>>(
+                        null to "Auto (ikut panjang dokumen)",
+                        3 to "3 ayat",
+                        5 to "5 ayat",
+                        7 to "7 ayat"
+                    )
+                    val activeLengthLabel = lengthOptions
+                        .firstOrNull { it.first == offlineSentenceCount }
+                        ?.second
+                        ?: "Auto (ikut panjang dokumen)"
+
+                    ExposedDropdownMenuBox(
+                        expanded = lengthMenuExpanded,
+                        onExpandedChange = {
+                            if (!isGeneratingOffline) lengthMenuExpanded = !lengthMenuExpanded
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        listOf(null, 3, 5, 7).forEach { count ->
-                            FilterChip(
-                                selected = offlineSentenceCount == count,
-                                onClick = { if (!isGeneratingOffline) offlineSentenceCount = count },
-                                label = { Text(if (count == null) "Auto" else "$count ayat") }
-                            )
+                        OutlinedTextField(
+                            value = activeLengthLabel,
+                            onValueChange = {},
+                            readOnly = true,
+                            enabled = !isGeneratingOffline,
+                            singleLine = true,
+                            label = { Text("Panjang ringkasan") },
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = lengthMenuExpanded)
+                            },
+                            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                            modifier = Modifier
+                                .menuAnchor(
+                                    MenuAnchorType.PrimaryNotEditable,
+                                    enabled = !isGeneratingOffline
+                                )
+                                .fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = lengthMenuExpanded,
+                            onDismissRequest = { lengthMenuExpanded = false }
+                        ) {
+                            lengthOptions.forEach { (value, labelText) ->
+                                val isSelected = offlineSentenceCount == value
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = labelText,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            }
+                                        )
+                                    },
+                                    trailingIcon = if (isSelected) {
+                                        {
+                                            Icon(
+                                                painter = painterResource(id = R.drawable.ic_check),
+                                                contentDescription = "Dipilih",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        lengthMenuExpanded = false
+                                        offlineSentenceCount = value
+                                    },
+                                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                                )
+                            }
                         }
                     }
                     Button(
