@@ -234,7 +234,7 @@ jobs:
             else
               echo "APK ${ABI} belum ditandatangani, menjalankan zipalign & apksigner..."
               local ALIGNED_APK="${{ runner.temp }}/aligned-${ABI}.apk"
-              "$BUILD_TOOLS/zipalign" -v -p 4 "$SRC_APK" "$ALIGNED_APK"
+              "$BUILD_TOOLS/zipalign" -P 16 -f -v 4 "$SRC_APK" "$ALIGNED_APK"
               "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE_PATH" \
                 --ks-key-alias "$KEY_ALIAS" \
                 --ks-pass pass:"$STORE_PASSWORD" \
@@ -260,11 +260,10 @@ jobs:
           echo "SIGNED_ARMV7_PATH=$OUT_DIR/Document-Reader-v${APP_VERSION}-armeabi-v7a-signed.apk" >> "$GITHUB_ENV"
 
       - name: 8. Semak Penjajaran Halaman Memori 16 KB
-        continue-on-error: true
         run: |
           set -euo pipefail
           if ! python3 scripts/check_16kb_alignment.py "$SIGNED_ARM64_PATH" "$SIGNED_ARMV7_PATH"; then
-            echo "::warning::Semakan penjajaran 16 KB mengesan isu pada pustaka 64-bit. Sila semak output log di atas."
+            echo "::error::Semakan penjajaran 16 KB gagal pada pustaka 64-bit. Release dihentikan sehingga isu dibaiki."
             exit 1
           fi
 

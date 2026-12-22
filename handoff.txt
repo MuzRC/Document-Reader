@@ -1,6 +1,6 @@
 # HANDOFF: Document-Reader (Android OCR, PDF Hibrid & BYOK AI)
 
-## 0. Struktur Fail Repositori (Dikemaskini: Fasa 6 — Header Kunci CI & Semakan 16 KB Automatik)
+## 0. Struktur Fail Repositori (Dikemaskini: Fasa 6 — Semakan 16 KB Wajib & zipalign -P 16)
 ```
 Document-Reader/
 ├── .github/
@@ -166,7 +166,7 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
    - **Gaya Ringkasan Tanpa Had Poin Tetap (`ByokModels.kt`):** Label `RINGKAS_5_POIN` (nama enum dikekalkan bagi keserasian) dikemas kini kepada **`Poin Utama`** supaya AI memilih bilangan poin secara semula jadi mengikut panjang dan kepadatan teks.
 5. **Pemantapan, Kemas Kini Manual & Ringkasan Ekstraktif Offline (Fasa 6):**
    - **Semak Kemas Kini Manual (`update/AppUpdateChecker.kt`):** Menyemak `https://raw.githubusercontent.com/MuzRC/Document-Reader/main/version.json` secara manual sahaja, dengan *fallback* ke GitHub Releases API, perbandingan versi semantik + `versionCode`, pengesanan ABI peranti, dan membuka pautan `https://` melalui pelayar.
-   - **Keserasian Halaman Memori 16 KB:** `packaging.jniLibs.useLegacyPackaging = false` dalam `app/build.gradle.kts` + skrip `scripts/check_16kb_alignment.py` (kini dijalankan secara automatik sebagai Langkah 8 dalam `build.yml` dengan `continue-on-error: true`).
+   - **Keserasian Halaman Memori 16 KB:** `packaging.jniLibs.useLegacyPackaging = false` dalam `app/build.gradle.kts` + skrip `scripts/check_16kb_alignment.py` (wajib lulus sebagai Langkah 8 dalam `build.yml` sebelum release diterbitkan; *fallback* `zipalign` Langkah 7 guna `-P 16 -f -v 4`).
    - **Ringkasan Ekstraktif Offline BM (`ocr/MalayExtractiveSummarizer.kt`):** *Stopwords* + *stemming* ringan BM dengan kata dasar terpelihara (`penting`, `amaran`, `segera`, `keputusan`), pengesanan baris resit yang lebih tepat, dijalankan di `Dispatchers.Default`, disambung ke sub-tab `Ringkasan` dengan mod **`Auto`** sebagai lalai (pilihan manual `3 / 5 / 7 ayat` masih tersedia).
 6. **Antaramuka & Kod Warna Privasi:**
    - Bahasa Melayu ringkas dan jelas. Tema: `Sistem / Terang / Gelap / Kertas Suam`.
@@ -188,6 +188,7 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
   - Kemasan UI lebih lapang (`HomeScreen.kt`: grid 2x2 tanpa kad status bercanggah; `DocumentsScreen.kt`: 4 pil tapis 1 baris penuh & metadata ringkas; `SettingsScreen.kt`: 4 kad kemas dengan `FlowRow`, akordion AI/URL lanjutan & `Butiran Teknikal` terlipat) dibungkus dalam `Document-Reader-Fasa6-Fix-UiKemaskini.zip`.
   - Kemas kini AGP `8.7.2` -> `8.7.3` (`build.gradle.kts` root) bagi membaiki amaran *lint* Issue #374488858 serta penukaran cip kepada menu *dropdown* (`SettingsScreen.kt`: Tema, Susunan teks, Penyedia & Model AI; `OcrResultScreen.kt`: menu `Paparan` & `Panjang ringkasan`; `AiSummaryBottomSheet.kt`: `Gaya Ringkasan`) dibungkus dalam `Document-Reader-Fasa6-Fix-Agp873-DropdownUi.zip`.
   - Kemas kini `.github/workflows/build.yml` (tukar `GEMINI_API_KEY` kepada header `x-goog-api-key` dengan tapisan ralat + tambah Langkah 8 `scripts/check_16kb_alignment.py` bagi kedua-dua APK secara `continue-on-error: true`) dibungkus dalam `Document-Reader-Fasa6-Update-BuildYml.zip`.
+  - Disahkan pada `v1.0.33` (Build 33): *header* `x-goog-api-key` berjaya jana *release notes* Gemini 3.5 Flash Lite dan kesemua 2 fail `.so` `arm64-v8a` lulus 16 KB (`Isu 64-bit: 0`). Buang `continue-on-error: true` pada Langkah 8 (ubah ke `::error::` sebagai syarat wajib) & kemas kini *fallback* `zipalign` kepada `-P 16 -f -v 4` dalam `Document-Reader-Fasa6-Strict16kb-BuildYml.zip`.
 
 ## 5. Arahan Kekal Untuk Agen / Pembangun Seterusnya
 1. **Format Penyerahan:** Sentiasa bungkus fail yang berubah/baharu dengan laluan penuh dalam satu fail `.zip`; jangan paparkan blok kod penuh atau kandungan fail teks dalam sembang. Kemas kini `handoff.txt` pada setiap fasa.
