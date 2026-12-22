@@ -100,7 +100,7 @@ jobs:
           ai_summary = ""
           if api_key:
               try:
-                  url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={api_key}"
+                  url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
                   prompt = (
                       "Tukarkan log commit teknikal berikut kepada nota kemas kini aplikasi (release notes) "
                       "dalam Bahasa Melayu yang ringkas, mesra pengguna biasa, dan mudah difahami.\n"
@@ -121,14 +121,18 @@ jobs:
                   req = urllib.request.Request(
                       url,
                       data=payload,
-                      headers={"Content-Type": "application/json"}
+                      headers={
+                          "Content-Type": "application/json",
+                          "x-goog-api-key": api_key
+                      }
                   )
                   with urllib.request.urlopen(req, timeout=30) as resp:
                       data = json.loads(resp.read().decode("utf-8"))
                       ai_summary = data["candidates"][0]["content"]["parts"][0]["text"].strip()
                   print("Berjaya menjana release notes menggunakan Gemini 3.5 Flash Lite!")
               except Exception as e:
-                  print(f"Amaran Gemini API gagal ({e}), guna log asal sebagai sandaran.")
+                  err_msg = str(e).replace(api_key, "***") if api_key else str(e)
+                  print(f"Amaran Gemini API gagal ({err_msg}), guna log asal sebagai sandaran.")
                   ai_summary = raw_logs
           else:
               print("Amaran: GEMINI_API_KEY tiada, guna log asal sebagai sandaran.")
@@ -255,7 +259,16 @@ jobs:
           echo "SIGNED_ARMV7_NAME=Document-Reader-v${APP_VERSION}-armeabi-v7a-signed.apk" >> "$GITHUB_ENV"
           echo "SIGNED_ARMV7_PATH=$OUT_DIR/Document-Reader-v${APP_VERSION}-armeabi-v7a-signed.apk" >> "$GITHUB_ENV"
 
-      - name: 8. Cipta GitHub Release (arm64-v8a & armeabi-v7a)
+      - name: 8. Semak Penjajaran Halaman Memori 16 KB
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if ! python3 scripts/check_16kb_alignment.py "$SIGNED_ARM64_PATH" "$SIGNED_ARMV7_PATH"; then
+            echo "::warning::Semakan penjajaran 16 KB mengesan isu pada pustaka 64-bit. Sila semak output log di atas."
+            exit 1
+          fi
+
+      - name: 9. Cipta GitHub Release (arm64-v8a & armeabi-v7a)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: "v${{ env.APP_VERSION }}"
@@ -268,7 +281,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 9. Kemaskini version.json di GitHub
+      - name: 10. Kemaskini version.json di GitHub
         if: github.ref == 'refs/heads/main'
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -323,7 +336,7 @@ jobs:
             echo "version.json tidak berubah, langkau commit."
           fi
 
-      - name: 10. Simpan Salinan Sandaran ke Artifacts
+      - name: 11. Simpan Salinan Sandaran ke Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Document-Reader-v${{ env.APP_VERSION }}-APKs
@@ -332,6 +345,6 @@ jobs:
             ${{ env.SIGNED_ARMV7_PATH }}
           retention-days: 7
 
-      - name: 11. Bersihkan Keystore
+      - name: 12. Bersihkan Keystore
         if: always()
         run: rm -f "${{ runner.temp }}/release.keystore" "${{ runner.temp }}/aligned-arm64-v8a.apk" "${{ runner.temp }}/aligned-armeabi-v7a.apk"
