@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -76,8 +78,11 @@ fun SettingsScreen(
     autoDeleteTempImages: Boolean,
     onAutoDeleteTempImagesChange: (Boolean) -> Unit,
     byokConfig: ByokConfig,
+    onLoadProviderApiKey: (AiProviderType) -> String,
+    onSetByokEnabled: (Boolean) -> Unit,
+    onSetAiImageExtractionEnabled: (Boolean) -> Unit,
     onSaveByokConfig: (ByokConfig) -> Unit,
-    onClearByokApiKey: () -> Unit,
+    onClearByokApiKey: (AiProviderType) -> Unit,
     savedDocumentCount: Int,
     databaseSizeBytes: Long,
     cacheSizeBytes: Long,
@@ -104,12 +109,14 @@ fun SettingsScreen(
         }
     }
 
-    var draftEnabled by remember(byokConfig) { mutableStateOf(byokConfig.isEnabled) }
-    var draftProvider by remember(byokConfig) { mutableStateOf(byokConfig.provider) }
-    var draftApiKey by remember(byokConfig) { mutableStateOf(byokConfig.apiKey) }
-    var draftBaseUrl by remember(byokConfig) { mutableStateOf(byokConfig.baseUrl) }
-    var draftModel by remember(byokConfig) { mutableStateOf(byokConfig.modelName) }
-    var draftAiImageExtract by remember(byokConfig) { mutableStateOf(byokConfig.enableAiImageExtraction) }
+    var draftEnabled by remember(byokConfig.isEnabled) { mutableStateOf(byokConfig.isEnabled) }
+    var draftProvider by remember(byokConfig.provider) { mutableStateOf(byokConfig.provider) }
+    var draftApiKey by remember(byokConfig.provider, byokConfig.apiKey) { mutableStateOf(byokConfig.apiKey) }
+    var draftBaseUrl by remember(byokConfig.provider, byokConfig.baseUrl) { mutableStateOf(byokConfig.baseUrl) }
+    var draftModel by remember(byokConfig.provider, byokConfig.modelName) { mutableStateOf(byokConfig.modelName) }
+    var draftAiImageExtract by remember(byokConfig.enableAiImageExtraction) {
+        mutableStateOf(byokConfig.enableAiImageExtraction)
+    }
     var showApiKey by remember { mutableStateOf(false) }
     var isTestingConnection by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<ByokTestResult?>(null) }
@@ -220,7 +227,7 @@ fun SettingsScreen(
                     onCheckedChange = { enabled ->
                         draftEnabled = enabled
                         testResult = null
-                        onSaveByokConfig(draftConfig.copy(isEnabled = enabled))
+                        onSetByokEnabled(enabled)
                     }
                 )
 
@@ -272,6 +279,9 @@ fun SettingsScreen(
                                         draftProvider = provider
                                         draftBaseUrl = provider.defaultBaseUrl
                                         draftModel = provider.defaultModel
+                                        // Asingkan kunci API mengikut penyedia supaya kunci Gemini tidak terbocor ke LAN/OpenAI
+                                        draftApiKey = onLoadProviderApiKey(provider)
+                                        showApiKey = false
                                         testResult = null
                                     }
                                 },
@@ -297,18 +307,42 @@ fun SettingsScreen(
                             SuggestionChip(
                                 onClick = {
                                     draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
-                                    draftModel = "gemini-2.5-flash-lite"
+                                    draftModel = "gemini-3.5-flash-lite"
                                     testResult = null
                                 },
-                                label = { Text("Gemini 2.5 Flash Lite") }
+                                label = { Text("3.5 Flash Lite (Lalai)") }
                             )
                             SuggestionChip(
                                 onClick = {
                                     draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
-                                    draftModel = "gemini-2.5-flash"
+                                    draftModel = "gemini-3.1-flash-lite"
                                     testResult = null
                                 },
-                                label = { Text("Gemini 2.5 Flash") }
+                                label = { Text("3.1 Flash Lite") }
+                            )
+                            SuggestionChip(
+                                onClick = {
+                                    draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
+                                    draftModel = "gemini-4-hydrogen"
+                                    testResult = null
+                                },
+                                label = { Text("Gemini 4 Hydrogen") }
+                            )
+                            SuggestionChip(
+                                onClick = {
+                                    draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
+                                    draftModel = "gemini-3.8-flash"
+                                    testResult = null
+                                },
+                                label = { Text("3.8 Flash") }
+                            )
+                            SuggestionChip(
+                                onClick = {
+                                    draftBaseUrl = AiProviderType.GEMINI.defaultBaseUrl
+                                    draftModel = "gemma-4-31b-it"
+                                    testResult = null
+                                },
+                                label = { Text("Gemma 4 31B (Teks)") }
                             )
                         } else {
                             SuggestionChip(
@@ -326,6 +360,22 @@ fun SettingsScreen(
                                     testResult = null
                                 },
                                 label = { Text("OpenAI Cloud") }
+                            )
+                        }
+                    }
+
+                    if (draftConfig.isGemmaModel) {
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Nota Gemma 4 31B: Kuota harian sangat besar untuk ringkasan teks (chunk automatik 3,600 aksara bagi mematuhi had 16K TPM). Untuk ekstrak gambar/PDF, disyorkan guna Gemini 3.5 atau 3.1 Flash Lite.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(10.dp)
                             )
                         }
                     }
@@ -369,11 +419,15 @@ fun SettingsScreen(
                                 if (draftConfig.isLanEndpoint) {
                                     "Kunci API (Pilihan untuk Ollama LAN)"
                                 } else {
-                                    "Kunci API (Disulitkan AES-GCM)"
+                                    "Kunci API ${draftProvider.label} (AES-GCM)"
                                 }
                             )
                         },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false
+                        ),
                         visualTransformation = if (showApiKey) {
                             VisualTransformation.None
                         } else {
@@ -391,7 +445,7 @@ fun SettingsScreen(
                             }
                         },
                         supportingText = {
-                            Text("Disulitkan melalui Android Keystore (AES-GCM) & dikecualikan daripada Android Auto Backup.")
+                            Text("Diasingkan mengikut penyedia, disulitkan melalui Android Keystore (AES-GCM) & dikecualikan daripada Auto Backup.")
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -452,17 +506,18 @@ fun SettingsScreen(
                         }
                     }
 
-                    if (draftApiKey.isNotEmpty() || byokConfig.apiKey.isNotEmpty()) {
+                    if (draftApiKey.isNotEmpty() || (draftProvider == byokConfig.provider && byokConfig.apiKey.isNotEmpty())) {
                         TextButton(
                             onClick = {
                                 draftApiKey = ""
+                                showApiKey = false
                                 testResult = null
-                                onClearByokApiKey()
+                                onClearByokApiKey(draftProvider)
                             },
                             modifier = Modifier.align(Alignment.End)
                         ) {
                             Text(
-                                text = "Padam Kunci API Tersimpan",
+                                text = "Padam Kunci API (${draftProvider.label})",
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
@@ -501,7 +556,7 @@ fun SettingsScreen(
                         checked = draftAiImageExtract,
                         onCheckedChange = { enabled ->
                             draftAiImageExtract = enabled
-                            onSaveByokConfig(draftConfig.copy(enableAiImageExtraction = enabled))
+                            onSetAiImageExtractionEnabled(enabled)
                         }
                     )
 

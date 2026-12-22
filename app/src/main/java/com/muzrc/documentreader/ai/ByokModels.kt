@@ -14,8 +14,8 @@ enum class AiProviderType(
     GEMINI(
         label = "Google Gemini API",
         defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta",
-        defaultModel = "gemini-2.5-flash-lite",
-        helperHint = "Guna kunci API daripada Google AI Studio. Dihantar terus secara inline (tanpa Files API)."
+        defaultModel = "gemini-3.5-flash-lite",
+        helperHint = "Guna kunci API daripada Google AI Studio. Dihantar terus secara inline melalui HTTPS (tanpa Files API)."
     ),
     OPENAI_COMPATIBLE(
         label = "Serasi OpenAI / Ollama LAN",
@@ -102,6 +102,10 @@ data class ByokConfig(
     val isCloudProvider: Boolean
         get() = connectionScope == ByokConnectionScope.CLOUD_BYOK
 
+    val isGemmaModel: Boolean
+        get() = provider == AiProviderType.GEMINI &&
+            modelName.trim().removePrefix("models/").lowercase().startsWith("gemma")
+
     val isReadyForRequests: Boolean
         get() {
             if (!isEnabled) return false
@@ -111,6 +115,20 @@ data class ByokConfig(
 
     val isAiExtractionReady: Boolean
         get() = isReadyForRequests && enableAiImageExtraction
+
+    /**
+     * Had aksara setiap bahagian (chunk) bagi mengelakkan had TPM (contoh Gemma 4 31B: 16K TPM).
+     */
+    fun recommendedChunkChars(): Int = if (isGemmaModel) 3600 else 6000
+
+    /**
+     * Elakkan Kunci API terdedah secara tidak sengaja dalam log atau laporan ralat.
+     */
+    override fun toString(): String {
+        val maskedKey = if (apiKey.isBlank()) "<kosong>" else "***(${apiKey.length} aksara)"
+        return "ByokConfig(isEnabled=$isEnabled, provider=$provider, apiKey=$maskedKey, " +
+            "baseUrl=$baseUrl, modelName=$modelName, enableAiImageExtraction=$enableAiImageExtraction)"
+    }
 }
 
 data class ByokTestResult(
@@ -128,18 +146,36 @@ class ByokException(
 object ByokUrlValidator {
 
     fun isLanOrLocalUrl(rawUrl: String): Boolean {
-        val host = extractHost(rawUrl)?.lowercase() ?: return false
-        if (host == "localhost" || host == "::1" || host == "0.0.0.0") return true
-        if (host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home")) return true
-        if (host.startsWith("127.") || host.startsWith("10.") || host.startsWith("192.168.")) return true
-
-        // Semak julat RFC1918 172.16.0.0 - 172.31.255.255
-        if (host.startsWith("172.")) {
-            val parts = host.split('.')
-            val secondOctet = parts.getOrNull(1)?.toIntOrNull()
-            if (secondOctet != null && secondOctet in 16..31) return true
+        val rawHost = extractHost(rawUrl) ?: return false
+        val host = rawHost.lowercase().removePrefix("[").removeSuffix("]")
+        if (host == "localhost" || host == "::1") return true
+        if ((host.endsWith(".local") && host.length > 6) ||
+            (host.endsWith(".lan") && host.length > 4) ||
+            (host.endsWith(".home") && host.length > 5)
+        ) {
+            return true
         }
+
+        // Sahkan alamat IPv4 4-oktet yang sah (elak domain awam seperti 10.contoh.com atau 192.168.pelayan.com)
+        val octets = parseValidIpv4(host) ?: return false
+        if (octets[0] == 127 || octets[0] == 10) return true
+        if (octets[0] == 192 && octets[1] == 168) return true
+        if (octets[0] == 172 && octets[1] in 16..31) return true
         return false
+    }
+
+    private fun parseValidIpv4(host: String): IntArray? {
+        val parts = host.split('.')
+        if (parts.size != 4) return null
+        val out = IntArray(4)
+        for (i in 0..3) {
+            val part = parts[i]
+            if (part.isEmpty() || part.length > 3 || !part.all { it.isDigit() }) return null
+            val num = part.toIntOrNull() ?: return null
+            if (num !in 0..255) return null
+            out[i] = num
+        }
+        return out
     }
 
     fun extractHost(rawUrl: String): String? {
@@ -150,7 +186,7 @@ object ByokUrlValidator {
         }.getOrNull()
     }
 
-    fun validateUrl(rawUrl: String): URI {
+    fun validateUrl(rawUrl: String, provider: AiProviderType? = null): URI {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) {
             throw ByokException("Base URL tidak boleh kosong.")
@@ -163,9 +199,15 @@ object ByokUrlValidator {
         if (scheme !in setOf("http", "https") || host.isNullOrBlank()) {
             throw ByokException("Base URL mesti bermula dengan https:// (atau http:// untuk Ollama LAN).")
         }
+        if (!uri.userInfo.isNullOrBlank() || !uri.query.isNullOrBlank()) {
+            throw ByokException("Base URL tidak boleh mengandungi parameter query (?) atau kelayakan pengguna (@) demi keselamatan Kunci API.")
+        }
+        if (provider == AiProviderType.GEMINI && scheme != "https") {
+            throw ByokException("Google Gemini API wajib menggunakan sambungan HTTPS yang disulitkan.")
+        }
         if (scheme == "http" && !isLanOrLocalUrl(trimmed)) {
             throw ByokException(
-                "HTTP tidak disulitkan hanya dibenarkan untuk pelayan LAN tempatan (seperti Ollama). Sila guna HTTPS untuk pelayan awan."
+                "HTTP tidak disulitkan hanya dibenarkan untuk pelayan LAN tempatan (IP persendirian seperti 192.168.x.x / 10.x.x.x). Sila guna HTTPS untuk pelayan awan."
             )
         }
         return uri

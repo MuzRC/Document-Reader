@@ -1,7 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Benarkan HTTP tempatan untuk pelayan Ollama LAN (192.168.x.x / 10.x.x.x);
-         sambungan awan bukan LAN tetap dipaksa HTTPS di lapisan ByokAiClient. -->
+    <!-- Paksa HTTPS di peringkat sistem Android untuk semua domain awan dan kemas kini rasmi -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">generativelanguage.googleapis.com</domain>
+        <domain includeSubdomains="true">googleapis.com</domain>
+        <domain includeSubdomains="true">api.openai.com</domain>
+        <domain includeSubdomains="true">openai.com</domain>
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+    </domain-config>
+
+    <!-- HTTP tempatan hanya untuk IP LAN persendirian (Ollama 192.168.x.x / 10.x.x.x);
+         sambungan awan bukan LAN tetap disekat ketat oleh ByokUrlValidator. -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />

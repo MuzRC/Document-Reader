@@ -69,8 +69,9 @@ fun AiSummaryBottomSheet(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
 
-    val chunkCount = remember(draftText) {
-        ByokAiClient.splitIntoChunks(draftText).size
+    val chunkLimit = byokConfig.recommendedChunkChars()
+    val chunkCount = remember(draftText, chunkLimit) {
+        ByokAiClient.splitIntoChunks(draftText, maxChunkChars = chunkLimit).size
     }
 
     val badgeBg = when (byokConfig.connectionScope) {
@@ -277,7 +278,7 @@ fun AiSummaryBottomSheet(
                 text = if (chunkCount <= 1) {
                     "${draftText.length} aksara • 1 penghantaran inline (tiada Files API / Context Caching)"
                 } else {
-                    "${draftText.length} aksara • Akan dipecahkan secara automatik kepada $chunkCount bahagian (chunking)"
+                    "${draftText.length} aksara • Akan dipecahkan secara automatik kepada $chunkCount bahagian (maks. $chunkLimit aksara/bahagian)"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -1,6 +1,6 @@
 # HANDOFF: Document-Reader (Android OCR, PDF Hibrid & BYOK AI)
 
-## 0. Struktur Fail Repositori (Dikemaskini: Fasa 6 — Fix NPE Screen.bottomTabs)
+## 0. Struktur Fail Repositori (Dikemaskini: Fasa 6 — Pemantapan Sekuriti BYOK, Model Gemini Terkini & Ringkasan BM)
 ```
 Document-Reader/
 ├── .github/
@@ -158,13 +158,15 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
    - Fallback automatik ke **`PdfRenderer` -> ML Kit v2 bundled** bagi halaman imbasan, dengan pilihan julat halaman, bar kemajuan, dan butang **Batal**.
 3. **Storan Sejarah & Privasi (Fasa 4):**
    - Pangkalan data tempatan **Room** (`2.6.1`), carian kata kunci, cip tapis (`Semua`, `Imbasan`, `Galeri`, `PDF`), suis *Jangan Simpan Sejarah*, suis *Auto-Padam Gambar Sementara*, dan pembersih cache/sejarah.
-4. **BYOK AI Opt-In (Fasa 5a & 5b — Tanpa Claude):**
-   - **Fasa 5a:** Kebenaran `INTERNET` dibuka secara opt-in (`network_security_config.xml` untuk Ollama LAN; awan dipaksa HTTPS oleh `ByokUrlValidator`), Gemini & serasi OpenAI/Ollama LAN, kunci disulitkan Android Keystore AES-256-GCM dalam `secure_byok_prefs.xml`, *Tapis Pantas* `[DISOROK]`, *chunking* automatik, 3 gaya ringkasan, dan amaran *Free vs Paid Tier*.
-   - **Fasa 5b:** Suis berasingan `enableAiImageExtraction` (mati secara lalai), buang EXIF & kecilkan imej `<= 1440 px` (`AiVisionImagePreparer`), `AiVisionExtractBottomSheet` (*Atas Risiko Sendiri*, `Ekstrak Sahaja` vs `Ekstrak & Ringkas`, julat PDF `1–10` halaman).
+4. **BYOK AI Opt-In & Sekuriti Kunci API (Fasa 5a, 5b & Pemantapan Fasa 6):**
+   - **Pengasingan Kunci Mengikut Penyedia:** Kunci API Google Gemini (`byok_api_key_gemini_aes_gcm`) dan serasi OpenAI/Ollama (`byok_api_key_openai_aes_gcm`) diasingkan dalam Android Keystore AES-256-GCM (`secure_byok_prefs.xml`) dengan migrasi selamat sekali sahaja daripada slot lama.
+   - **Perlindungan Rangkaian Berlapis:** `network_security_config.xml` memaksa HTTPS (`cleartextTrafficPermitted="false"`) untuk domain awan/GitHub; `ByokUrlValidator` mengesahkan alamat IPv4 4-oktet RFC1918 secara ketat untuk LAN, melarang `http://` bagi Gemini, melarang query/userinfo pada URL; `ByokAiClient` mematikan HTTP redirect (`instanceFollowRedirects = false`), menyembunyikan kunci dalam `ByokConfig.toString()` serta ralat, dan memutuskan soket serta-merta apabila dibatalkan.
+   - **Preset Model Terkini (Google AI Studio):** Lalai **`gemini-3.5-flash-lite`**, diikuti `gemini-3.1-flash-lite`, `gemini-4-hydrogen`, `gemini-3.8-flash`, dan `gemma-4-31b-it` (dengan *chunking* adaptif 3,600 aksara untuk had 16K TPM).
+   - **Keserasian Model Thinking & Daya Tahan:** Menapis bahagian `"thought": true`, membuang parameter `temperature` lapuk untuk Gemini 3.5+/4.x, semakan `finishReason`, *chunking* mengikut sempadan baris/ayat, *retry* lembut bagi HTTP 429, serta pemeliharaan halaman berjaya dalam `AiVisionExtractor`.
 5. **Pemantapan, Kemas Kini Manual & Ringkasan Ekstraktif Offline (Fasa 6):**
    - **Semak Kemas Kini Manual (`update/AppUpdateChecker.kt`):** Menyemak `https://raw.githubusercontent.com/MuzRC/Document-Reader/main/version.json` secara manual sahaja, dengan *fallback* ke GitHub Releases API, perbandingan versi semantik + `versionCode`, pengesanan ABI peranti, dan membuka pautan `https://` melalui pelayar.
    - **Keserasian Halaman Memori 16 KB:** `packaging.jniLibs.useLegacyPackaging = false` dalam `app/build.gradle.kts` + skrip `scripts/check_16kb_alignment.py`.
-   - **Ringkasan Ekstraktif Offline BM (`ocr/MalayExtractiveSummarizer.kt`):** *Stopwords* + *stemming* ringan BM, pemarkahan fakta, tapisan *Jaccard*, disambung ke sub-tab `Ringkasan` (`3 / 5 / 7 ayat`).
+   - **Ringkasan Ekstraktif Offline BM (`ocr/MalayExtractiveSummarizer.kt`):** *Stopwords* + *stemming* ringan BM dengan kata dasar terpelihara (`penting`, `amaran`, `segera`, `keputusan`), pengesanan baris resit yang lebih tepat, dijalankan di `Dispatchers.Default`, disambung ke sub-tab `Ringkasan` (`3 / 5 / 7 ayat`).
 6. **Antaramuka & Kod Warna Privasi:**
    - Bahasa Melayu ringkas dan jelas. Tema: `Sistem / Terang / Gelap / Kertas Suam`.
    - **Kod warna dinamik:** Hijau/Teal (Offline Tempatan), Biru (LAN Ollama), Ambar/Oren (Awan BYOK & tanda `< 0.70`).
@@ -178,8 +180,9 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 - [x] **Fasa 4 — Storan Sejarah (Room), Carian & Kawalan Privasi** *(Selesai)*
 - [x] **Fasa 5a — Asas BYOK Selamat (Keystore AES-GCM), Tetapan Penyedia & Ringkasan Teks AI** *(Selesai)*
 - [x] **Fasa 5b — Ekstrak Teks Gambar & PDF Guna AI (*Atas Risiko Sendiri*)** *(Selesai)*
-- [x] **Fasa 6 — Pemantapan, Semak Kemas Kini Manual, 16 KB & Ringkasan Ekstraktif Offline BM** *(Selesai; fix startup `NullPointerException` pada `Screen.bottomTabs` dibungkus dalam `Document-Reader-Fasa6-Fix-ScreenNpe.zip`)*
-  - Dibaiki `NullPointerException` semasa permulaan aplikasi (`DocumentReaderApp.kt:615`) dengan menukar `Screen.bottomTabs` kepada *getter* (`get() = listOf(Home, Documents, Settings)`).
+- [x] **Fasa 6 — Pemantapan, Semak Kemas Kini Manual, 16 KB & Ringkasan Ekstraktif Offline BM** *(Selesai)*
+  - Fix startup `NullPointerException` pada `Screen.bottomTabs` (`Document-Reader-Fasa6-Fix-ScreenNpe.zip`).
+  - Pemantapan sekuriti Kunci API BYOK (pengasingan kunci mengikut penyedia, validasi IPv4 LAN ketat, kunci HTTPS domain awan, sekatan redirect, penapisan `thought`, preset `gemini-3.5-flash-lite` / `3.1-flash-lite` / `4-hydrogen` / `3.8-flash` / `gemma-4-31b-it`, *chunking* pintar & pembaikan `MalayExtractiveSummarizer`) dibungkus dalam `Document-Reader-Fasa6-Fix-ByokSecurity-Summarizer.zip`.
 
 ## 5. Arahan Kekal Untuk Agen / Pembangun Seterusnya
 1. **Format Penyerahan:** Sentiasa bungkus fail yang berubah/baharu dengan laluan penuh dalam satu fail `.zip`; jangan paparkan blok kod penuh atau kandungan fail teks dalam sembang. Kemas kini `handoff.txt` pada setiap fasa.

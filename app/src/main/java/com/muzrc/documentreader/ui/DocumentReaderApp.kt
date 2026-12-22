@@ -831,6 +831,17 @@ fun DocumentReaderApp(
                         privacyPrefs.setAutoDeleteTempImagesEnabled(enabled)
                     },
                     byokConfig = byokConfig,
+                    onLoadProviderApiKey = { provider ->
+                        byokStorage.loadApiKey(provider)
+                    },
+                    onSetByokEnabled = { enabled ->
+                        byokStorage.saveToggleFlags(isEnabled = enabled)
+                        byokConfig = byokStorage.loadConfig()
+                    },
+                    onSetAiImageExtractionEnabled = { enabled ->
+                        byokStorage.saveToggleFlags(enableAiImageExtraction = enabled)
+                        byokConfig = byokStorage.loadConfig()
+                    },
                     onSaveByokConfig = { updated ->
                         runCatching {
                             byokStorage.saveConfig(updated)
@@ -841,10 +852,10 @@ fun DocumentReaderApp(
                             showMessage("Gagal menyulitkan kunci API: ${err.localizedMessage ?: "Ralat Keystore"}")
                         }
                     },
-                    onClearByokApiKey = {
-                        byokStorage.clearApiKey()
+                    onClearByokApiKey = { provider ->
+                        byokStorage.clearApiKey(provider)
                         byokConfig = byokStorage.loadConfig()
-                        showMessage("Kunci API tersimpan telah dipadam.")
+                        showMessage("Kunci API tersimpan (${provider.label}) telah dipadam.")
                     },
                     savedDocumentCount = savedDocumentCount,
                     databaseSizeBytes = databaseSizeBytes,

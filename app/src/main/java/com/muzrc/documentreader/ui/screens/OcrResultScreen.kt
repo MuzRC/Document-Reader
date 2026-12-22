@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +81,9 @@ import com.muzrc.documentreader.ocr.TextReviewSuggestion
 import com.muzrc.documentreader.ui.components.AiSummaryBottomSheet
 import com.muzrc.documentreader.ui.components.LowConfidenceBottomSheet
 import com.muzrc.documentreader.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private enum class ReaderSubTab(val label: String) {
@@ -239,6 +243,7 @@ fun OcrResultScreen(
                             onUpdateSession(session.copy(summaryText = offlineSummary))
                             onCopySuccess("Ringkasan ekstraktif offline (BM) berjaya dijana & disimpan.")
                         },
+                        onShowFeedback = onCopySuccess,
                         onCopySummary = { summary ->
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("Ringkasan ${session.title}", summary))
@@ -777,14 +782,17 @@ private fun ReaderSummarySubTab(
     onOpenAiSummary: () -> Unit,
     onOpenSettings: () -> Unit,
     onGenerateOfflineSummary: (String) -> Unit,
+    onShowFeedback: (String) -> Unit,
     onCopySummary: (String) -> Unit,
     onClearSummary: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     val activeText = session.activeText()
     val stats = remember(activeText) {
         MalayTextReviewHelper.computeStats(activeText)
     }
     var offlineSentenceCount by remember { mutableIntStateOf(5) }
+    var isGeneratingOffline by remember { mutableStateOf(false) }
 
     val byokCardBg = when (byokConfig.connectionScope) {
         ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.secondaryContainer
@@ -854,25 +862,44 @@ private fun ReaderSummarySubTab(
                         listOf(3, 5, 7).forEach { count ->
                             FilterChip(
                                 selected = offlineSentenceCount == count,
-                                onClick = { offlineSentenceCount = count },
+                                onClick = { if (!isGeneratingOffline) offlineSentenceCount = count },
                                 label = { Text("$count ayat") }
                             )
                         }
                     }
                     Button(
                         onClick = {
-                            val result = MalayExtractiveSummarizer.summarize(
-                                rawText = activeText,
-                                maxSentences = offlineSentenceCount
-                            )
-                            if (result.isNotBlank()) {
-                                onGenerateOfflineSummary(result)
+                            if (isGeneratingOffline) return@Button
+                            isGeneratingOffline = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.Default) {
+                                    MalayExtractiveSummarizer.summarize(
+                                        rawText = activeText,
+                                        maxSentences = offlineSentenceCount
+                                    )
+                                }
+                                isGeneratingOffline = false
+                                if (result.isNotBlank()) {
+                                    onGenerateOfflineSummary(result)
+                                } else {
+                                    onShowFeedback("Teks terlalu pendek atau tiada ayat mencukupi untuk diringkaskan.")
+                                }
                             }
                         },
-                        enabled = activeText.isNotBlank(),
+                        enabled = activeText.isNotBlank() && !isGeneratingOffline,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Jana Ringkasan Offline ($offlineSentenceCount ayat)")
+                        if (isGeneratingOffline) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text("Menjana Ringkasan Offline...")
+                        } else {
+                            Text("Jana Ringkasan Offline ($offlineSentenceCount ayat)")
+                        }
                     }
                 }
             }

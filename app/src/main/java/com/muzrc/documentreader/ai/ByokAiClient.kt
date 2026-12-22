@@ -1,8 +1,11 @@
 package com.muzrc.documentreader.ai
 
 import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -21,9 +24,10 @@ import javax.net.ssl.SSLException
 /**
  * Pelanggan HTTP ringan untuk BYOK AI (Google Gemini API & format serasi OpenAI / Ollama LAN).
  * - Hantar teks & gambar secara INLINE sahaja (tiada Files API & tiada Context Caching).
- * - Menyokong chunking automatik untuk ringkasan dokumen panjang (Fasa 5a).
- * - Menyokong ekstrak teks gambar inline untuk model visi (Fasa 5b).
- * - Memetakan semua ralat rangkaian/HTTP kepada mesej Bahasa Melayu yang jelas.
+ * - Memutuskan soket HTTP serta-merta apabila coroutine dibatalkan.
+ * - Menyekat HTTP redirect demi keselamatan header Kunci API.
+ * - Serasi dengan model thinking (Gemini 3.x / 4.x & Gemma 4): tapis bahagian `thought`,
+ *   elak parameter `temperature` lapuk untuk Gemini, dan sokong cuba semula lembut bagi HTTP 429.
  */
 object ByokAiClient {
 
@@ -31,11 +35,19 @@ object ByokAiClient {
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val CLOUD_READ_TIMEOUT_MS = 60_000
     private const val LAN_READ_TIMEOUT_MS = 120_000
+    private const val MAX_RATE_LIMIT_RETRIES = 2
+    private const val CLOUD_CHUNK_PACING_MS = 1_200L
+
+    private class RateLimitedException(
+        val byokError: ByokException,
+        val retryAfterSeconds: Long?
+    ) : Exception(byokError.message, byokError)
 
     fun splitIntoChunks(text: String, maxChunkChars: Int = MAX_CHUNK_CHARS): List<String> {
+        val safeLimit = maxChunkChars.coerceAtLeast(1000)
         val cleaned = text.trim()
         if (cleaned.isEmpty()) return emptyList()
-        if (cleaned.length <= maxChunkChars) return listOf(cleaned)
+        if (cleaned.length <= safeLimit) return listOf(cleaned)
 
         val chunks = mutableListOf<String>()
         val paragraphs = cleaned.split(Regex("\n\\s*\n"))
@@ -51,18 +63,27 @@ object ByokAiClient {
             val trimmedPara = para.trim()
             if (trimmedPara.isEmpty()) continue
 
-            if (trimmedPara.length > maxChunkChars) {
+            if (trimmedPara.length > safeLimit) {
                 flushCurrent()
                 var start = 0
                 while (start < trimmedPara.length) {
-                    val end = (start + maxChunkChars).coerceAtMost(trimmedPara.length)
-                    chunks.add(trimmedPara.substring(start, end).trim())
+                    val hardEnd = (start + safeLimit).coerceAtMost(trimmedPara.length)
+                    val end = if (hardEnd >= trimmedPara.length) {
+                        hardEnd
+                    } else {
+                        findNaturalSplitPoint(trimmedPara, start, hardEnd)
+                    }
+                    val piece = trimmedPara.substring(start, end).trim()
+                    if (piece.isNotEmpty()) chunks.add(piece)
                     start = end
+                    while (start < trimmedPara.length && trimmedPara[start].isWhitespace()) {
+                        start++
+                    }
                 }
                 continue
             }
 
-            if (current.isNotEmpty() && current.length + trimmedPara.length + 2 > maxChunkChars) {
+            if (current.isNotEmpty() && current.length + trimmedPara.length + 2 > safeLimit) {
                 flushCurrent()
             }
             if (current.isNotEmpty()) current.append("\n\n")
@@ -70,6 +91,33 @@ object ByokAiClient {
         }
         flushCurrent()
         return chunks
+    }
+
+    /**
+     * Cari sempadan baris, ayat, atau ruang kosong paling hampir supaya nombor / nilai RM tidak terpotong di tengah.
+     */
+    private fun findNaturalSplitPoint(text: String, start: Int, hardEnd: Int): Int {
+        val windowLen = hardEnd - start
+        val minPreferred = start + (windowLen * 65 / 100)
+
+        val lastNewline = text.lastIndexOf('\n', hardEnd - 1)
+        if (lastNewline >= minPreferred) return lastNewline + 1
+
+        for (i in (hardEnd - 1) downTo minPreferred) {
+            val ch = text[i]
+            if ((ch == '.' || ch == '!' || ch == '?') &&
+                i + 1 < text.length &&
+                text[i + 1].isWhitespace()
+            ) {
+                return i + 1
+            }
+        }
+
+        val minSpace = start + (windowLen * 75 / 100)
+        for (i in (hardEnd - 1) downTo minSpace) {
+            if (text[i].isWhitespace()) return i
+        }
+        return hardEnd
     }
 
     suspend fun testConnection(config: ByokConfig): ByokTestResult = withContext(Dispatchers.IO) {
@@ -80,20 +128,25 @@ object ByokAiClient {
                 config = config,
                 systemPrompt = "Jawab dengan satu perkataan sahaja: OK",
                 userPrompt = "Ujian sambungan Document-Reader. Balas OK.",
-                maxTokens = 24
+                maxTokens = 128
             )
             val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
-            val snippet = reply.lines().firstOrNull()?.take(40).orEmpty()
+            val snippet = reply.lines().firstOrNull { it.isNotBlank() }?.take(40).orEmpty()
             val scopeTag = if (config.isLanEndpoint) "LAN Ollama" else config.provider.label
             ByokTestResult(
                 success = true,
                 message = "Sambungan berjaya ($scopeTag • ${elapsed} ms): \"$snippet\"",
                 latencyMs = elapsed
             )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (be: ByokException) {
-            ByokTestResult(success = false, message = be.message)
+            ByokTestResult(success = false, message = sanitizeSecret(be.message, config.apiKey))
         } catch (t: Throwable) {
-            ByokTestResult(success = false, message = mapThrowableToMalay(t, config.isLanEndpoint))
+            ByokTestResult(
+                success = false,
+                message = sanitizeSecret(mapThrowableToMalay(t, config.isLanEndpoint), config.apiKey)
+            )
         }
     }
 
@@ -109,7 +162,7 @@ object ByokAiClient {
             throw ByokException("Tiada teks untuk diringkaskan.")
         }
 
-        val chunks = splitIntoChunks(trimmed)
+        val chunks = splitIntoChunks(trimmed, maxChunkChars = config.recommendedChunkChars())
         val systemPrompt =
             "Anda ialah pembantu ringkasan dokumen Bahasa Melayu yang tepat dan jujur. " +
                 "Hanya guna fakta yang wujud dalam teks yang diberikan dan kekalkan sebarang tanda [DISOROK] tanpa meneka nilai asal."
@@ -118,43 +171,55 @@ object ByokAiClient {
             currentCoroutineContext().ensureActive()
             onProgress("Menjana ringkasan (${style.label})...")
             val prompt = "${style.promptInstruction}\n\nTeks dokumen:\n${chunks.first()}"
-            return@withContext executeInlinePrompt(
-                config = config,
-                systemPrompt = systemPrompt,
-                userPrompt = prompt,
-                maxTokens = 1024
-            ).trim()
+            return@withContext executeWithRateLimitRetry(config, onProgress) {
+                executeInlinePrompt(
+                    config = config,
+                    systemPrompt = systemPrompt,
+                    userPrompt = prompt,
+                    maxTokens = 1536
+                )
+            }.trim()
         }
 
         val partialSummaries = mutableListOf<String>()
         chunks.forEachIndexed { idx, chunk ->
             currentCoroutineContext().ensureActive()
+            if (idx > 0 && !config.isLanEndpoint) {
+                delay(CLOUD_CHUNK_PACING_MS)
+            }
             onProgress("Meringkaskan bahagian ${idx + 1} daripada ${chunks.size}...")
             val chunkPrompt =
                 "Ringkaskan poin penting, nilai RM, tarikh, dan tindakan utama daripada bahagian " +
                     "${idx + 1}/${chunks.size} dokumen berikut dalam Bahasa Melayu secara padat:\n\n$chunk"
-            val partResult = executeInlinePrompt(
-                config = config,
-                systemPrompt = systemPrompt,
-                userPrompt = chunkPrompt,
-                maxTokens = 640
-            ).trim()
+            val partResult = executeWithRateLimitRetry(config, onProgress) {
+                executeInlinePrompt(
+                    config = config,
+                    systemPrompt = systemPrompt,
+                    userPrompt = chunkPrompt,
+                    maxTokens = 900
+                )
+            }.trim()
             partialSummaries.add("Bahagian ${idx + 1}:\n$partResult")
         }
 
         currentCoroutineContext().ensureActive()
+        if (!config.isLanEndpoint) {
+            delay(CLOUD_CHUNK_PACING_MS)
+        }
         onProgress("Menggabungkan ringkasan akhir (${chunks.size} bahagian)...")
         val mergePrompt =
             "${style.promptInstruction}\n\n" +
                 "Gabungkan ringkasan bahagian berikut menjadi satu ringkasan akhir yang kemas tanpa pengulangan:\n\n" +
                 partialSummaries.joinToString("\n\n")
 
-        executeInlinePrompt(
-            config = config,
-            systemPrompt = systemPrompt,
-            userPrompt = mergePrompt,
-            maxTokens = 1200
-        ).trim()
+        executeWithRateLimitRetry(config, onProgress) {
+            executeInlinePrompt(
+                config = config,
+                systemPrompt = systemPrompt,
+                userPrompt = mergePrompt,
+                maxTokens = 1536
+            )
+        }.trim()
     }
 
     /**
@@ -164,7 +229,8 @@ object ByokAiClient {
     suspend fun extractTextFromImageInline(
         config: ByokConfig,
         jpegBase64: String,
-        pageLabel: String
+        pageLabel: String,
+        onProgress: (String) -> Unit = {}
     ): String = withContext(Dispatchers.IO) {
         validateConfigForCall(config, requireEnabledFlag = true)
         if (!config.enableAiImageExtraction) {
@@ -185,21 +251,45 @@ object ByokAiClient {
                 "Jangan tambah blok kod markdown atau ayat pembuka seperti 'Berikut adalah teks'. " +
                 "Jika tiada teks kelihatan, pulangkan teks kosong."
 
-        when (config.provider) {
-            AiProviderType.GEMINI -> callGeminiVisionInline(
-                config = config,
-                systemPrompt = systemPrompt,
-                userPrompt = userPrompt,
-                jpegBase64 = jpegBase64,
-                maxTokens = 2048
-            )
-            AiProviderType.OPENAI_COMPATIBLE -> callOpenAiVisionInline(
-                config = config,
-                systemPrompt = systemPrompt,
-                userPrompt = userPrompt,
-                jpegBase64 = jpegBase64,
-                maxTokens = 2048
-            )
+        executeWithRateLimitRetry(config, onProgress) {
+            when (config.provider) {
+                AiProviderType.GEMINI -> callGeminiVisionInline(
+                    config = config,
+                    systemPrompt = systemPrompt,
+                    userPrompt = userPrompt,
+                    jpegBase64 = jpegBase64,
+                    maxTokens = 4096
+                )
+                AiProviderType.OPENAI_COMPATIBLE -> callOpenAiVisionInline(
+                    config = config,
+                    systemPrompt = systemPrompt,
+                    userPrompt = userPrompt,
+                    jpegBase64 = jpegBase64,
+                    maxTokens = 4096
+                )
+            }
+        }
+    }
+
+    private suspend fun <T> executeWithRateLimitRetry(
+        config: ByokConfig,
+        onProgress: (String) -> Unit,
+        block: suspend () -> T
+    ): T {
+        var attempt = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            try {
+                return block()
+            } catch (rle: RateLimitedException) {
+                if (config.isLanEndpoint || attempt >= MAX_RATE_LIMIT_RETRIES) {
+                    throw rle.byokError
+                }
+                attempt++
+                val waitSec = rle.retryAfterSeconds?.coerceIn(2L, 20L) ?: (attempt * 3L)
+                onProgress("Had kadar API (429). Menunggu ${waitSec}s sebelum cubaan semula ($attempt/$MAX_RATE_LIMIT_RETRIES)...")
+                delay(waitSec * 1000L)
+            }
         }
     }
 
@@ -207,7 +297,7 @@ object ByokAiClient {
         if (requireEnabledFlag && !config.isEnabled) {
             throw ByokException("Ciri BYOK AI belum diaktifkan. Sila aktifkan di tab Tetapan terlebih dahulu.")
         }
-        ByokUrlValidator.validateUrl(config.baseUrl)
+        ByokUrlValidator.validateUrl(config.baseUrl, config.provider)
         if (config.modelName.isBlank()) {
             throw ByokException("Nama Model tidak boleh kosong.")
         }
@@ -220,7 +310,7 @@ object ByokAiClient {
         }
     }
 
-    private fun executeInlinePrompt(
+    private suspend fun executeInlinePrompt(
         config: ByokConfig,
         systemPrompt: String,
         userPrompt: String,
@@ -232,25 +322,25 @@ object ByokAiClient {
         }
     }
 
-    private fun callGeminiInline(
+    private suspend fun callGeminiInline(
         config: ByokConfig,
         systemPrompt: String,
         userPrompt: String,
         maxTokens: Int
     ): String {
         val parts = JSONArray().put(JSONObject().put("text", userPrompt))
-        return sendGeminiParts(config, systemPrompt, parts, maxTokens)
+        return sendGeminiParts(config, systemPrompt, parts, maxTokens, isVisionRequest = false)
     }
 
-    private fun callGeminiVisionInline(
+    private suspend fun callGeminiVisionInline(
         config: ByokConfig,
         systemPrompt: String,
         userPrompt: String,
         jpegBase64: String,
         maxTokens: Int
     ): String {
+        // Susunan disyorkan untuk Gemini & Gemma 4: gambar dahulu diikuti arahan teks
         val parts = JSONArray().apply {
-            put(JSONObject().put("text", userPrompt))
             put(
                 JSONObject().put(
                     "inlineData",
@@ -260,15 +350,17 @@ object ByokAiClient {
                     }
                 )
             )
+            put(JSONObject().put("text", userPrompt))
         }
-        return sendGeminiParts(config, systemPrompt, parts, maxTokens)
+        return sendGeminiParts(config, systemPrompt, parts, maxTokens, isVisionRequest = true)
     }
 
-    private fun sendGeminiParts(
+    private suspend fun sendGeminiParts(
         config: ByokConfig,
         systemPrompt: String,
         userParts: JSONArray,
-        maxTokens: Int
+        maxTokens: Int,
+        isVisionRequest: Boolean
     ): String {
         val base = config.baseUrl.trim().trimEnd('/')
         val cleanModel = config.modelName.trim().removePrefix("models/")
@@ -289,10 +381,10 @@ object ByokAiClient {
                     JSONObject().put("parts", userParts)
                 )
             )
+            // Elak hantar `temperature` yang telah ditamatkan pada Gemini 3.5+ / 3.6+ / 3.8 / 4.x
             put(
                 "generationConfig",
                 JSONObject().apply {
-                    put("temperature", 0.2)
                     put("maxOutputTokens", maxTokens)
                 }
             )
@@ -305,7 +397,8 @@ object ByokAiClient {
                 "x-goog-api-key" to config.apiKey.trim()
             ),
             body = payload.toString(),
-            isLan = false
+            config = config,
+            isVisionRequest = isVisionRequest
         )
 
         return parseGeminiTextResponse(responseBody)
@@ -325,23 +418,40 @@ object ByokAiClient {
             throw ByokException("Model Gemini tidak mengembalikan sebarang teks.")
         }
 
-        val parts = candidates.getJSONObject(0)
-            .optJSONObject("content")
-            ?.optJSONArray("parts")
-            ?: throw ByokException("Struktur jawapan Gemini kosong.")
+        val firstCandidate = candidates.getJSONObject(0)
+        val finishReason = firstCandidate.optString("finishReason").orEmpty()
+        val parts = firstCandidate.optJSONObject("content")?.optJSONArray("parts")
 
         val out = StringBuilder()
-        for (i in 0 until parts.length()) {
-            val textPart = parts.optJSONObject(i)?.optString("text").orEmpty()
-            if (textPart.isNotEmpty()) {
-                if (out.isNotEmpty()) out.append("\n")
-                out.append(textPart)
+        if (parts != null) {
+            for (i in 0 until parts.length()) {
+                val partObj = parts.optJSONObject(i) ?: continue
+                // Tapis keluar bahagian fikiran dalaman (thinking tokens) model Gemini 3.x / 4.x & Gemma 4
+                if (partObj.optBoolean("thought", false)) continue
+                val textPart = partObj.optString("text").orEmpty()
+                if (textPart.isNotEmpty()) {
+                    if (out.isNotEmpty()) out.append("\n")
+                    out.append(textPart)
+                }
             }
         }
-        return out.toString().trim()
+
+        val finalResult = out.toString().trim()
+        if (finalResult.isEmpty()) {
+            when (finishReason) {
+                "MAX_TOKENS" -> throw ByokException(
+                    "Model kehabisan had token jawapan (mungkin habis pada proses berfikir). Sila cuba lagi atau kecilkan teks."
+                )
+                "SAFETY", "RECITATION", "PROHIBITED_CONTENT", "SPII" -> throw ByokException(
+                    "Jawapan disekat oleh penapis keselamatan model ($finishReason)."
+                )
+                else -> throw ByokException("Model Gemini tidak mengembalikan sebarang teks jawapan.")
+            }
+        }
+        return finalResult
     }
 
-    private fun callOpenAiCompatibleInline(
+    private suspend fun callOpenAiCompatibleInline(
         config: ByokConfig,
         systemPrompt: String,
         userPrompt: String,
@@ -351,10 +461,10 @@ object ByokAiClient {
             put(JSONObject().put("role", "system").put("content", systemPrompt))
             put(JSONObject().put("role", "user").put("content", userPrompt))
         }
-        return sendOpenAiMessages(config, messages, maxTokens)
+        return sendOpenAiMessages(config, messages, maxTokens, isVisionRequest = false)
     }
 
-    private fun callOpenAiVisionInline(
+    private suspend fun callOpenAiVisionInline(
         config: ByokConfig,
         systemPrompt: String,
         userPrompt: String,
@@ -362,7 +472,6 @@ object ByokAiClient {
         maxTokens: Int
     ): String {
         val userContent = JSONArray().apply {
-            put(JSONObject().put("type", "text").put("text", userPrompt))
             put(
                 JSONObject()
                     .put("type", "image_url")
@@ -371,18 +480,20 @@ object ByokAiClient {
                         JSONObject().put("url", "data:image/jpeg;base64,$jpegBase64")
                     )
             )
+            put(JSONObject().put("type", "text").put("text", userPrompt))
         }
         val messages = JSONArray().apply {
             put(JSONObject().put("role", "system").put("content", systemPrompt))
             put(JSONObject().put("role", "user").put("content", userContent))
         }
-        return sendOpenAiMessages(config, messages, maxTokens)
+        return sendOpenAiMessages(config, messages, maxTokens, isVisionRequest = true)
     }
 
-    private fun sendOpenAiMessages(
+    private suspend fun sendOpenAiMessages(
         config: ByokConfig,
         messages: JSONArray,
-        maxTokens: Int
+        maxTokens: Int,
+        isVisionRequest: Boolean
     ): String {
         val base = config.baseUrl.trim().trimEnd('/')
         val endpoint = when {
@@ -410,7 +521,8 @@ object ByokAiClient {
             endpoint = endpoint,
             headers = headers,
             body = payload.toString(),
-            isLan = config.isLanEndpoint
+            config = config,
+            isVisionRequest = isVisionRequest
         )
 
         val root = runCatching { JSONObject(responseBody) }.getOrElse {
@@ -442,20 +554,32 @@ object ByokAiClient {
         }
     }
 
-    private fun postJson(
+    private suspend fun postJson(
         endpoint: String,
         headers: Map<String, String>,
         body: String,
-        isLan: Boolean
+        config: ByokConfig,
+        isVisionRequest: Boolean
     ): String {
+        val isLan = config.isLanEndpoint
+        currentCoroutineContext().ensureActive()
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
             doInput = true
             useCaches = false
+            // Sekat lencongan HTTP automatik supaya header Kunci API tidak pernah dihantar ke hos lain
+            instanceFollowRedirects = false
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = if (isLan) LAN_READ_TIMEOUT_MS else CLOUD_READ_TIMEOUT_MS
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        }
+
+        // Putuskan soket serta-merta jika pengguna menekan butang Batal
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                runCatching { conn.disconnect() }
+            }
         }
 
         return try {
@@ -470,27 +594,55 @@ object ByokAiClient {
                 BufferedReader(InputStreamReader(input, Charsets.UTF_8)).readText()
             }.orEmpty()
 
+            if (code in 300..399) {
+                throw ByokException(
+                    "Pelayan memulangkan lencongan HTTP $code yang disekat atas sebab keselamatan Kunci API. Sila semak Base URL muktamad.",
+                    httpCode = code
+                )
+            }
+            if (code == 429) {
+                val retryHeader = conn.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+                throw RateLimitedException(
+                    byokError = mapHttpErrorToMalay(code, rawResponse, config, isVisionRequest),
+                    retryAfterSeconds = retryHeader
+                )
+            }
             if (code !in 200..299) {
-                throw mapHttpErrorToMalay(code, rawResponse, isLan)
+                throw mapHttpErrorToMalay(code, rawResponse, config, isVisionRequest)
             }
             rawResponse
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (rle: RateLimitedException) {
+            throw rle
         } catch (be: ByokException) {
             throw be
         } catch (t: Throwable) {
-            throw ByokException(mapThrowableToMalay(t, isLan), cause = t)
+            currentCoroutineContext().ensureActive()
+            throw ByokException(
+                sanitizeSecret(mapThrowableToMalay(t, isLan), config.apiKey),
+                cause = t
+            )
         } finally {
+            cancelHandle?.dispose()
             conn.disconnect()
         }
     }
 
-    private fun mapHttpErrorToMalay(code: Int, rawBody: String, isLan: Boolean): ByokException {
-        val detail = extractProviderErrorMessage(rawBody)
+    private fun mapHttpErrorToMalay(
+        code: Int,
+        rawBody: String,
+        config: ByokConfig,
+        isVisionRequest: Boolean
+    ): ByokException {
+        val isLan = config.isLanEndpoint
+        val detail = sanitizeSecret(extractProviderErrorMessage(rawBody), config.apiKey)
         val suffix = if (detail.isNotBlank()) " ($detail)" else ""
         val message = when (code) {
-            400 -> if (isLan) {
-                "Permintaan ditolak pelayan LAN (HTTP 400). Pastikan model Ollama menyokong visi gambar (contoh llama3.2-vision atau llava).$suffix"
-            } else {
-                "Permintaan tidak diterima pelayan (HTTP 400). Semak nama model (pastikan sokong visi untuk gambar) atau format Base URL.$suffix"
+            400 -> when {
+                isLan -> "Permintaan ditolak pelayan LAN (HTTP 400). Pastikan model Ollama menyokong visi gambar (contoh llama3.2-vision atau llava).$suffix"
+                isVisionRequest && config.isGemmaModel -> "Gemma 4 di Google AI Studio menolak input gambar (HTTP 400). Sila tukar kepada Gemini 3.5 Flash Lite atau 3.1 Flash Lite untuk ekstrak gambar.$suffix"
+                else -> "Permintaan tidak diterima pelayan (HTTP 400). Semak nama model (pastikan sokong visi untuk gambar) atau format Base URL.$suffix"
             }
             401, 403 -> "Akses ditolak (HTTP $code). Kunci API tidak sah, tamat tempoh, atau tiada kebenaran untuk model ini.$suffix"
             404 -> "Model atau laluan API tidak ditemui (HTTP 404). Semak semula Base URL dan Nama Model.$suffix"
@@ -535,7 +687,13 @@ object ByokAiClient {
             val msg = errObj?.optString("message").orEmpty()
                 .ifBlank { json.optString("message").orEmpty() }
                 .ifBlank { json.optString("error").orEmpty() }
-            msg.trim().take(140)
+            msg.trim().take(160)
         }.getOrDefault("")
+    }
+
+    private fun sanitizeSecret(message: String, apiKey: String): String {
+        val trimmedKey = apiKey.trim()
+        if (trimmedKey.length < 6) return message
+        return message.replace(trimmedKey, "[KUNCI_DISOROK]")
     }
 }

@@ -6,7 +6,8 @@ import kotlin.math.ln
 /**
  * Ringkasan ekstraktif 100% offline untuk dokumen Bahasa Melayu (dan istilah campuran Inggeris):
  * - Membuang kata tugas lazim (stopwords BM & ringkas EN).
- * - Menggunakan stemming imbuhan Bahasa Melayu ringan (awalan/akhiran asas).
+ * - Menggunakan stemming imbuhan Bahasa Melayu ringan dengan senarai kata dasar terpelihara
+ *   (elak over-stemming perkataan seperti penting, amaran, segera, keputusan).
  * - Memberi keutamaan kepada kekerapan kata dasar, nilai RM, tarikh, peratusan, dan kata tindakan penting.
  * - Mengelakkan ayat berulang (Jaccard overlap) dan mengekalkan urutan bacaan asal.
  */
@@ -32,14 +33,31 @@ object MalayExtractiveSummarizer {
         "has", "had", "not", "but", "you", "your", "our", "their", "been", "into", "more", "will"
     )
 
+    /**
+     * Kata dasar lazim yang tidak wajar dipotong awalan/akhirannya supaya makna tidak rosak.
+     */
+    private val protectedRootWords = setOf(
+        "penting", "amaran", "segera", "senarai", "semak", "sementara", "selamat",
+        "setuju", "sedia", "sebut", "perkara", "periksa", "perintah", "peraturan",
+        "pengguna", "pekerja", "pegawai", "pejabat", "pelajar", "pembeli", "penjual",
+        "mesyuarat", "tarikh", "jumlah", "akaun", "invois", "resit", "notis", "denda",
+        "perlu", "mohon", "bayar", "tamat", "akhir", "wajib", "tindak", "hantar",
+        "lulus", "lapor", "batal", "putus", "total", "amount", "deadline", "urgent", "notice"
+    )
+
     private val actionKeywordsStemmed = setOf(
         "bayar", "jumlah", "baki", "tarikh", "tamat", "akhir", "wajib", "perlu", "mohon",
-        "sila", "tindak", "hantar", "lulus", "keputus", "lapor", "mesyuarat", "penting",
-        "amaran", "notis", "resit", "invois", "akaun", "denda", "sah", "batal", "segera",
-        "total", "due", "amount", "paid", "deadline", "urgent", "notice"
+        "ohon", "sila", "tindak", "hantar", "lulus", "putus", "utus", "keputus", "lapor",
+        "mesyuarat", "penting", "amaran", "notis", "resit", "invois", "akaun", "denda",
+        "sah", "batal", "segera", "total", "due", "amount", "paid", "deadline", "urgent", "notice"
     )
 
     private val rmCueRegex = Regex("\\bRM\\s?\\d", RegexOption.IGNORE_CASE)
+    private val receiptTabularRegex = Regex("(?:\\t|\\s{3,}).*(?:RM\\s?\\d|\\d+[.,]\\d{2})\\s*$", RegexOption.IGNORE_CASE)
+    private val receiptLabelValueRegex = Regex(
+        "^(?:jumlah|total|subjumlah|subtotal|baki|tunai|cukai|sst|gst|diskaun|bayaran|amount|due)\\b[^.!?]{0,45}RM\\s?\\d",
+        RegexOption.IGNORE_CASE
+    )
     private val dateCueRegex = Regex(
         "\\b\\d{1,2}[/\\-]\\d{1,2}[/\\-](?:19|20)\\d{2}\\b|\\b\\d{1,2}\\s+(?:Januari|Februari|Mac|April|Mei|Jun|Julai|Ogos|September|Oktober|November|Disember)\\b",
         RegexOption.IGNORE_CASE
@@ -47,12 +65,14 @@ object MalayExtractiveSummarizer {
     private val percentCueRegex = Regex("\\b\\d+(?:\\.\\d+)?%")
     private val pageHeaderRegex = Regex("^---\\s*Halaman\\s+\\d+.*---$", RegexOption.IGNORE_CASE)
     private val wordSplitRegex = Regex("[^\\p{L}\\p{N}]+")
-    private val sentenceBoundaryRegex = Regex("(?<=[.!?])\\s+(?=[A-Z0-9\"'\\(\\[])")
+    private val numberedLineRegex = Regex("^\\d+[.)]\\s+.*")
+    // Longgarkan sedikit supaya kesilapan huruf kecil OCR selepas noktah masih dipecahkan kepada ayat berasingan
+    private val sentenceBoundaryRegex = Regex("(?<=[.!?])\\s+(?=[\\p{L}0-9\"'\\(\\[])")
     private val multiSpaceRegex = Regex("\\s+")
 
     private val commonAbbrevEndings = listOf(
         "en.", "pn.", "dr.", "prof.", "hj.", "hjh.", "bil.", "no.", "hlm.", "hal.",
-        "sdn.", "bhd.", "dll.", "dsb.", "spt.", "jln.", "mr.", "mrs.", "ms."
+        "sdn.", "bhd.", "dll.", "dsb.", "spt.", "jln.", "mr.", "mrs.", "ms.", "rm."
     )
 
     private data class CandidateSentence(
@@ -165,13 +185,19 @@ object MalayExtractiveSummarizer {
 
         for (line in cleanedLines) {
             val isBulletOrNumbered = line.startsWith("- ") || line.startsWith("• ") ||
-                line.startsWith("* ") || line.matches(Regex("^\\d+[.)]\\s+.*"))
-            val looksLikeReceiptRow = line.contains("   ") ||
-                (line.length < 70 && rmCueRegex.containsMatchIn(line))
+                line.startsWith("* ") || numberedLineRegex.matches(line)
+            val looksLikeStandaloneReceiptRow = receiptTabularRegex.containsMatchIn(line) ||
+                receiptLabelValueRegex.containsMatchIn(line)
 
-            if (isBulletOrNumbered || looksLikeReceiptRow) {
+            if (isBulletOrNumbered || looksLikeStandaloneReceiptRow) {
                 flushParagraph()
-                blocks.add(line.removePrefix("- ").removePrefix("• ").removePrefix("* ").trim())
+                blocks.add(
+                    line.removePrefix("- ")
+                        .removePrefix("• ")
+                        .removePrefix("* ")
+                        .replace(multiSpaceRegex, " ")
+                        .trim()
+                )
             } else {
                 if (currentParagraph.isNotEmpty()) currentParagraph.append(' ')
                 currentParagraph.append(line)
@@ -207,6 +233,16 @@ object MalayExtractiveSummarizer {
             }
         }
 
+        // Fallback untuk teks sangat pendek (contoh resit ringkas) supaya tidak senyap kosong
+        if (result.isEmpty()) {
+            cleanedLines.forEach { line ->
+                val normalized = line.replace(multiSpaceRegex, " ").trim()
+                if (normalized.length >= 3 && normalized.any { it.isLetterOrDigit() }) {
+                    result.add(normalized)
+                }
+            }
+        }
+
         return result
     }
 
@@ -225,7 +261,7 @@ object MalayExtractiveSummarizer {
 
     internal fun stemMalayWord(word: String): String {
         var w = word.lowercase(Locale.ROOT)
-        if (w.length <= 4) return w
+        if (w.length <= 4 || w in protectedRootWords) return w
 
         for (particle in listOf("lah", "kah", "tah", "pun")) {
             if (w.endsWith(particle) && w.length - particle.length >= 4) {
@@ -233,9 +269,19 @@ object MalayExtractiveSummarizer {
                 break
             }
         }
+        if (w in protectedRootWords) return w
 
         if (w.endsWith("nya") && w.length - 3 >= 4) {
             w = w.dropLast(3)
+        }
+        if (w in protectedRootWords) return w
+
+        // Semak akhiran dahulu jika baki ialah kata dasar terpelihara (cth: tindakan -> tindak, laporan -> lapor)
+        for (suffix in listOf("kan", "an", "i")) {
+            if (w.endsWith(suffix) && w.length - suffix.length >= 4) {
+                val candidate = w.dropLast(suffix.length)
+                if (candidate in protectedRootWords) return candidate
+            }
         }
 
         val prefixes = listOf(
@@ -248,6 +294,7 @@ object MalayExtractiveSummarizer {
                 break
             }
         }
+        if (w in protectedRootWords) return w
 
         val suffixes = listOf("kan", "an", "i")
         for (suffix in suffixes) {
