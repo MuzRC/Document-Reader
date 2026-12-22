@@ -13,8 +13,8 @@ import java.io.File
 
 /**
  * Pengurus pemasangan APK selamat melalui FileProvider.
- * Menyemak kesahihan APK dan kebenaran unknown sources sebelum melancarkan installer
- * supaya tidak berlaku freeze atau ralat parse.
+ * Kesahihan arkib APK disahkan di latar belakang (Dispatchers.IO) sebelum pelancaran,
+ * manakala pelancaran installer dijalankan secara tidak menyekat pada Main Thread untuk elak freeze.
  */
 object AppUpdateInstaller {
 
@@ -62,7 +62,7 @@ object AppUpdateInstaller {
     }
 
     fun buildInstallIntent(context: Context, apkFile: File): Intent? {
-        if (!apkFile.exists()) return null
+        if (!apkFile.exists() || apkFile.length() < 1024L) return null
         return runCatching {
             val apkUri = FileProvider.getUriForFile(
                 context,
@@ -97,15 +97,19 @@ object AppUpdateInstaller {
      */
     fun launchInstallerAsync(context: Context, apkFile: File) {
         Handler(Looper.getMainLooper()).post {
-            installApk(context, apkFile)
+            installApk(context, apkFile, verifyArchive = false)
         }
     }
 
-    fun installApk(context: Context, apkFile: File): String? {
-        if (!apkFile.exists()) {
-            return "Fail APK tidak ditemui. Sila muat turun semula."
+    fun installApk(
+        context: Context,
+        apkFile: File,
+        verifyArchive: Boolean = false
+    ): String? {
+        if (!apkFile.exists() || apkFile.length() < 1024L) {
+            return "Fail APK tidak ditemui atau tidak lengkap. Sila muat turun semula."
         }
-        if (!isApkReadable(context, apkFile)) {
+        if (verifyArchive && !isApkReadable(context, apkFile)) {
             return "Fail APK tidak sah atau rosak. Sila muat turun semula."
         }
         if (!canInstallPackages(context)) {

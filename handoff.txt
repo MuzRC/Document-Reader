@@ -1,6 +1,6 @@
 # HANDOFF: Document-Reader (Android OCR, PDF Hibrid & BYOK AI)
 
-## 0. Struktur Fail Repositori (Dikemaskini: Fasa 7.3 — Kemasan Tetapan & UI Semua Tab)
+## 0. Struktur Fail Repositori (Dikemaskini: Fasa 7.4 — Pemantapan Auto-Install & Anti-Freeze Updater)
 ```
 Document-Reader/
 ├── .github/
@@ -51,8 +51,8 @@ Document-Reader/
             │   │   └── PdfModels.kt
             │   ├── update/
             │   │   ├── AppUpdateChecker.kt
-            │   │   ├── AppUpdateDownloader.kt      [Fasa 7]
-            │   │   └── AppUpdateInstaller.kt       [Fasa 7]
+            │   │   ├── AppUpdateDownloader.kt      [DIBAIKI - Fasa 7.4]
+            │   │   └── AppUpdateInstaller.kt       [DIBAIKI - Fasa 7.4]
             │   └── ui/
             │       ├── DocumentReaderApp.kt        [DIUBAH - Fasa 7.2]
             │       ├── components/
@@ -100,14 +100,12 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 - `GEMINI_API_KEY` — EKSKLUSIF untuk menjana release notes Bahasa Melayu semasa CI/CD (header `x-goog-api-key`). **DILARANG** dimasukkan ke dalam kod APK / `BuildConfig`.
 - `KEYSTORE_BASE64`, `KEY_ALIAS`, `STORE_PASSWORD`, `KEY_PASSWORD`.
 
-## 3. Rekod Perubahan Fail (Fasa 7.2 & 7.3 — Kemasan UI Semua Tab & Tetapan)
+## 3. Rekod Perubahan Fail (Fasa 7.4 — Pemantapan Auto-Install & Anti-Freeze)
 - **Ditambah (Baharu):** Tiada
 - **Diubah:**
-  - `app/src/main/java/com/muzrc/documentreader/ui/DocumentReaderApp.kt` *(Fasa 7.2)* — buang badge status **Awan BYOK / Offline / LAN Ollama** daripada `TopAppBar` di semua tab
-  - `app/src/main/java/com/muzrc/documentreader/ui/screens/HomeScreen.kt` *(Fasa 7.2)* — buang banner pemberitahuan **Mod tanpa sejarah aktif**
-  - `app/src/main/java/com/muzrc/documentreader/ui/screens/DocumentsScreen.kt` *(Fasa 7.2)* — buang banner **Mod tanpa sejarah aktif** & tukar kategori Semua/Imbas/Galeri/PDF kepada dropdown
-  - `app/src/main/java/com/muzrc/documentreader/ui/screens/SettingsScreen.kt` *(Fasa 7.3)* — padam bahagian & butang **Butiran Teknikal** serta butang **GitHub Releases** daripada kad Info & Kemas Kini
-  - `handoff.txt` — kemas kini struktur fail, rekod perubahan & status Fasa 7.3
+  - `app/src/main/java/com/muzrc/documentreader/update/AppUpdateDownloader.kt` (baiki `onDestroy()` supaya tidak memadam status `ReadyToInstall` apabila muat turun siap; asingkan `PROGRESS_NOTIFICATION_ID` dan `RESULT_NOTIFICATION_ID` supaya notifikasi siap pasang kekal apabila skrin *off*; guna `currentCoroutineContext().isActive` untuk pembatalan bersih)
+  - `app/src/main/java/com/muzrc/documentreader/update/AppUpdateInstaller.kt` (elak semakan `getPackageArchiveInfo()` berulang pada Main Thread semasa `installApk()` / `launchInstallerAsync()` kerana pengesahan arkib sudah dibuat di `Dispatchers.IO`)
+  - `handoff.txt` (kemas kini struktur fail, rekod perubahan & status Fasa 7.4)
 - **Dipadam:** Tiada
 
 ## 4. Pelan & Status Projek
@@ -122,8 +120,9 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 - [x] **Fasa 7 — Kemas Kini Dalam Aplikasi (Background Download Skrin Off & Auto-Install Anti-Freeze)** *(Selesai)*
 - [x] **Fasa 7.1 — Baiki Ralat Kompilasi `SettingsScreen.kt` (`:app:kspReleaseKotlin`)** *(Selesai)*
 - [x] **Fasa 7.2 — Buang Badge Awan BYOK, Buang Banner Mod Tanpa Sejarah & Tukar Kategori Dokumen Kepada Dropdown** *(Selesai)*
-- [x] **Fasa 7.3 — Padam Butiran Teknikal & GitHub Releases di `SettingsScreen.kt`** *(Selesai — sedia push bersama Fasa 7.2)*
-- [ ] **Fasa Seterusnya — Ujian & Penambahbaikan (Jika Ada):** Uji paparan baharu & muat turun skrin *off* / *auto-install* selepas build GitHub Actions lulus.
+- [x] **Fasa 7.3 — Padam Butiran Teknikal & GitHub Releases di `SettingsScreen.kt`** *(Selesai)*
+- [x] **Fasa 7.4 — Baiki `onDestroy()` Status `ReadyToInstall`, Asingkan ID Notifikasi & Elak Semakan Arkib Pada Main Thread** *(Selesai — menunggu build CI & ujian peranti)*
+- [ ] **Fasa Seterusnya — Ujian & Penambahbaikan (Jika Ada):** Uji muat turun skrin *off* & *auto-install* pada APK `arm64-v8a` / `armeabi-v7a` selepas build GitHub Actions lulus.
 
 ## 5. Arahan Kekal Untuk Agen / Pembangun Seterusnya (DILARANG DIPADAM)
 1. Jana kod penuh untuk fail yang perlu diperbaiki dan simpan ke dalam folder zip sekali dengan laluan fail.

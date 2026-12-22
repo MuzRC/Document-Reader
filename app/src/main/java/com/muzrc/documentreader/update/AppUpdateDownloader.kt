@@ -15,11 +15,13 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.muzrc.documentreader.MainActivity
 import com.muzrc.documentreader.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -98,6 +100,8 @@ class AppUpdateDownloadService : Service() {
     private var downloadJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var activeConnection: HttpURLConnection? = null
+    @Volatile
+    private var isCancelledByUser: Boolean = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -109,7 +113,8 @@ class AppUpdateDownloadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CANCEL -> {
-                cancelActiveDownload()
+                isCancelledByUser = true
+                cancelActiveDownload(resetStateToIdle = true)
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -121,6 +126,8 @@ class AppUpdateDownloadService : Service() {
                 if (downloadJob?.isActive == true) {
                     return START_NOT_STICKY
                 }
+                isCancelledByUser = false
+                clearResultNotification()
                 startForegroundCompat(buildProgressNotification(fileName, 0, true))
                 acquireWakeLock()
                 downloadJob = serviceScope.launch {
@@ -135,12 +142,19 @@ class AppUpdateDownloadService : Service() {
     private fun startForegroundCompat(notification: Notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
-                NOTIFICATION_ID,
+                PROGRESS_NOTIFICATION_ID,
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             )
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            startForeground(PROGRESS_NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun clearResultNotification() {
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(RESULT_NOTIFICATION_ID)
         }
     }
 
@@ -166,13 +180,15 @@ class AppUpdateDownloadService : Service() {
         wakeLock = null
     }
 
-    private fun cancelActiveDownload() {
+    private fun cancelActiveDownload(resetStateToIdle: Boolean) {
         downloadJob?.cancel()
         downloadJob = null
         runCatching { activeConnection?.disconnect() }
         activeConnection = null
         releaseWakeLock()
-        AppUpdateDownloader.updateState(UpdateDownloadState.Idle)
+        if (resetStateToIdle) {
+            AppUpdateDownloader.updateState(UpdateDownloadState.Idle)
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
@@ -207,7 +223,7 @@ class AppUpdateDownloadService : Service() {
             connection.inputStream.use { input ->
                 FileOutputStream(tempFile).use { output ->
                     val buffer = ByteArray(16 * 1024)
-                    while (serviceScope.isActive) {
+                    while (currentCoroutineContext().isActive && !isCancelledByUser) {
                         val read = input.read(buffer)
                         if (read == -1) break
                         output.write(buffer, 0, read)
@@ -233,7 +249,7 @@ class AppUpdateDownloadService : Service() {
                             )
                             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                             nm.notify(
-                                NOTIFICATION_ID,
+                                PROGRESS_NOTIFICATION_ID,
                                 buildProgressNotification(fileName, percent, totalBytes <= 0L)
                             )
                         }
@@ -242,7 +258,7 @@ class AppUpdateDownloadService : Service() {
                 }
             }
 
-            if (!serviceScope.isActive) {
+            if (!currentCoroutineContext().isActive || isCancelledByUser) {
                 tempFile.delete()
                 return
             }
@@ -257,7 +273,7 @@ class AppUpdateDownloadService : Service() {
                 tempFile.delete()
             }
 
-            // Sahkan fail APK sah supaya elak installer freeze / parse error
+            // Sahkan fail APK sah di latar belakang (Dispatchers.IO) supaya elak installer freeze
             val isValidApk = AppUpdateInstaller.isApkReadable(applicationContext, finalFile)
             if (!isValidApk) {
                 finalFile.delete()
@@ -281,7 +297,7 @@ class AppUpdateDownloadService : Service() {
             }
         } catch (t: Throwable) {
             tempFile.delete()
-            if (t !is kotlinx.coroutines.CancellationException) {
+            if (t !is CancellationException && !isCancelledByUser) {
                 val msg = t.localizedMessage ?: "Ralat semasa memuat turun kemas kini."
                 AppUpdateDownloader.updateState(UpdateDownloadState.Error(msg))
                 showErrorNotification(msg)
@@ -290,7 +306,7 @@ class AppUpdateDownloadService : Service() {
             runCatching { activeConnection?.disconnect() }
             activeConnection = null
             releaseWakeLock()
-            stopForeground(STOP_FOREGROUND_DETACH)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
@@ -410,7 +426,7 @@ class AppUpdateDownloadService : Service() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(contentIntent)
             .build()
-        nm.notify(NOTIFICATION_ID, notification)
+        nm.notify(RESULT_NOTIFICATION_ID, notification)
     }
 
     private fun showErrorNotification(message: String) {
@@ -421,11 +437,16 @@ class AppUpdateDownloadService : Service() {
             .setContentText(message)
             .setAutoCancel(true)
             .build()
-        nm.notify(NOTIFICATION_ID, notification)
+        nm.notify(RESULT_NOTIFICATION_ID, notification)
     }
 
     override fun onDestroy() {
-        cancelActiveDownload()
+        // Hanya batalkan jika muat turun masih aktif — jangan padam status ReadyToInstall atau notifikasi siap pasang
+        if (downloadJob?.isActive == true) {
+            cancelActiveDownload(resetStateToIdle = true)
+        } else {
+            releaseWakeLock()
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -437,7 +458,8 @@ class AppUpdateDownloadService : Service() {
         const val EXTRA_FILE_NAME = "extra_file_name"
 
         private const val CHANNEL_ID = "app_update_channel"
-        private const val NOTIFICATION_ID = 7001
+        private const val PROGRESS_NOTIFICATION_ID = 7001
+        private const val RESULT_NOTIFICATION_ID = 7002
         private const val MAX_REDIRECTS = 5
     }
 }
