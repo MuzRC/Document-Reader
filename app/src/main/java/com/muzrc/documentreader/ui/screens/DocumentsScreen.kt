@@ -1,7 +1,6 @@
 package com.muzrc.documentreader.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,9 +17,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,15 +47,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentsScreen(
     documents: List<DocumentEntity>,
-    dontSaveHistory: Boolean,
     onOpenDocument: (DocumentEntity) -> Unit,
     onDeleteDocument: (DocumentEntity) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(DocumentSourceCategory.ALL) }
+    var categoryDropdownExpanded by remember { mutableStateOf(false) }
     var documentToDelete by remember { mutableStateOf<DocumentEntity?>(null) }
 
     val dateFormatter = remember {
@@ -65,6 +70,17 @@ fun DocumentsScreen(
             DocumentSourceCategory.GALLERY to documents.count { it.sourceCategory == DocumentSourceCategory.GALLERY.key },
             DocumentSourceCategory.PDF to documents.count { it.sourceCategory == DocumentSourceCategory.PDF.key }
         )
+    }
+
+    val categoryLabel: (DocumentSourceCategory) -> String = { category ->
+        val count = categoryCounts[category] ?: 0
+        val baseLabel = when (category) {
+            DocumentSourceCategory.ALL -> "Semua"
+            DocumentSourceCategory.SCAN -> "Imbas"
+            DocumentSourceCategory.GALLERY -> "Galeri"
+            DocumentSourceCategory.PDF -> "PDF"
+        }
+        if (count > 0) "$baseLabel ($count)" else baseLabel
     }
 
     val filteredDocuments = remember(documents, searchQuery, selectedCategory) {
@@ -93,34 +109,6 @@ fun DocumentsScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (dontSaveHistory) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_privacy),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Mod tanpa sejarah aktif — imbasan baharu tidak direkodkan.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -148,63 +136,62 @@ fun DocumentsScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // 4 pil tapis muat 1 baris penuh tanpa scroll melintang atau teks terpotong
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            // Dropdown tapis kategori sumber dokumen
+            ExposedDropdownMenuBox(
+                expanded = categoryDropdownExpanded,
+                onExpandedChange = { categoryDropdownExpanded = !categoryDropdownExpanded },
+                modifier = Modifier.fillMaxWidth()
             ) {
-                DocumentSourceCategory.entries.forEach { category ->
-                    val count = categoryCounts[category] ?: 0
-                    val baseLabel = when (category) {
-                        DocumentSourceCategory.ALL -> "Semua"
-                        DocumentSourceCategory.SCAN -> "Imbas"
-                        DocumentSourceCategory.GALLERY -> "Galeri"
-                        DocumentSourceCategory.PDF -> "PDF"
-                    }
-                    val displayLabel = if (count > 0 && category != DocumentSourceCategory.ALL) {
-                        "$baseLabel ($count)"
-                    } else if (category == DocumentSourceCategory.ALL && count > 0) {
-                        "$baseLabel ($count)"
-                    } else {
-                        baseLabel
-                    }
-                    val pillWeight = when (category) {
-                        DocumentSourceCategory.ALL -> 1.15f
-                        DocumentSourceCategory.SCAN -> 1.02f
-                        DocumentSourceCategory.GALLERY -> 1.02f
-                        DocumentSourceCategory.PDF -> 0.88f
-                    }
-                    val isSelected = selectedCategory == category
-
-                    Surface(
-                        onClick = { selectedCategory = category },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        },
-                        tonalElevation = if (isSelected) 0.dp else 1.dp,
-                        modifier = Modifier.weight(pillWeight)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 9.dp)
-                        ) {
-                            Text(
-                                text = displayLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                        }
+                OutlinedTextField(
+                    value = categoryLabel(selectedCategory),
+                    onValueChange = {},
+                    readOnly = true,
+                    singleLine = true,
+                    label = { Text("Kategori") },
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryDropdownExpanded)
+                    },
+                    colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true)
+                        .fillMaxWidth()
+                )
+                ExposedDropdownMenu(
+                    expanded = categoryDropdownExpanded,
+                    onDismissRequest = { categoryDropdownExpanded = false }
+                ) {
+                    DocumentSourceCategory.entries.forEach { category ->
+                        val isSelected = selectedCategory == category
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = categoryLabel(category),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            },
+                            trailingIcon = if (isSelected) {
+                                {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_check),
+                                        contentDescription = "Dipilih",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                selectedCategory = category
+                                categoryDropdownExpanded = false
+                            },
+                            contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                        )
                     }
                 }
             }

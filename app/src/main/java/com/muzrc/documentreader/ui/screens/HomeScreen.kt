@@ -42,7 +42,6 @@ import java.util.Locale
 fun HomeScreen(
     recentDocuments: List<DocumentEntity>,
     ephemeralSession: OcrSessionResult?,
-    dontSaveHistory: Boolean,
     onScanDocumentClick: () -> Unit,
     onFallbackCameraClick: () -> Unit,
     onPickGalleryClick: () -> Unit,
@@ -60,36 +59,6 @@ fun HomeScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (dontSaveHistory) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_privacy),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Mod tanpa sejarah aktif — imbasan baharu tidak disimpan.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
         item {
             Text(
                 text = "Tindakan Pantas",

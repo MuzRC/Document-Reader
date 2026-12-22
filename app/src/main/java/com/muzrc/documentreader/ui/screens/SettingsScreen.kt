@@ -114,10 +114,8 @@ fun SettingsScreen(
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
-    var showTechDetails by remember { mutableStateOf(false) }
     var pendingDownload by remember { mutableStateOf<Pair<String, String>?>(null) }
     val downloadState by AppUpdateDownloader.state.collectAsState()
-    val preferredAbi = remember { AppUpdateChecker.currentDevicePreferredAbi() }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -865,37 +863,6 @@ fun SettingsScreen(
                     }
                     null -> Unit
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = { showTechDetails = !showTechDetails },
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        Text(if (showTechDetails) "Tutup Butiran Teknikal" else "Butiran Teknikal")
-                    }
-                    TextButton(
-                        onClick = { openHttpsInBrowser(AppUpdateChecker.RELEASES_PAGE_URL) },
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        Text("GitHub Releases")
-                    }
-                }
-
-                if (showTechDetails) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    TechDetailRow("Enjin OCR", "ML Kit v2 Bundled (Offline, Skrip Latin)")
-                    TechDetailRow("PDF Hibrid", "PDFBox-Android + fallback PdfRenderer -> ML Kit")
-                    TechDetailRow("Ringkasan BM", "Ekstraktif offline (stopwords/stemming ringan, mod Auto)")
-                    TechDetailRow("ABI Peranti", preferredAbi)
-                    TechDetailRow("Halaman 16 KB", "jniLibs.useLegacyPackaging = false")
-                    TechDetailRow("Internet", "Opt-In (butang AI atau Semak Kemas Kini sahaja)")
-                    TechDetailRow("Sandaran", "Auto Backup mati; secure_byok_prefs.xml dikecualikan")
-                    TechDetailRow("Kemas Kini", "Muat turun latar belakang (Foreground Service) + auto-install")
-                }
             }
         }
     }
@@ -1134,28 +1101,6 @@ private fun InlineInfoRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun TechDetailRow(
-    label: String,
-    value: String
-) {
-    Column(
-        modifier = Modifier.padding(vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(1.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

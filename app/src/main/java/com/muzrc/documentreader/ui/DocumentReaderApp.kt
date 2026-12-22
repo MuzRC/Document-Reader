@@ -6,11 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -20,7 +17,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -36,7 +32,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -49,7 +44,6 @@ import androidx.navigation.compose.rememberNavController
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.muzrc.documentreader.R
 import com.muzrc.documentreader.ai.AiVisionExtractor
-import com.muzrc.documentreader.ai.ByokConnectionScope
 import com.muzrc.documentreader.ai.ByokSecureStorage
 import com.muzrc.documentreader.data.local.DocumentEntity
 import com.muzrc.documentreader.data.local.DocumentRepository
@@ -615,21 +609,6 @@ fun DocumentReaderApp(
     val isMainTab = currentRoute in Screen.bottomTabs.map { it.route }
     val isBusy = isOcrRunning || isPdfProcessing || isInspectingPdf
 
-    val topBadgeContainer = when (byokConfig.connectionScope) {
-        ByokConnectionScope.OFFLINE -> MaterialTheme.colorScheme.primaryContainer
-        ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.secondaryContainer
-        ByokConnectionScope.CLOUD_BYOK -> MaterialTheme.colorScheme.tertiaryContainer
-    }
-    val topBadgeContent = when (byokConfig.connectionScope) {
-        ByokConnectionScope.OFFLINE -> MaterialTheme.colorScheme.onPrimaryContainer
-        ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.onSecondaryContainer
-        ByokConnectionScope.CLOUD_BYOK -> MaterialTheme.colorScheme.onTertiaryContainer
-    }
-    val topBadgeIcon = when (byokConfig.connectionScope) {
-        ByokConnectionScope.OFFLINE -> R.drawable.ic_offline
-        ByokConnectionScope.LAN_OLLAMA, ByokConnectionScope.CLOUD_BYOK -> R.drawable.ic_ai
-    }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -671,32 +650,6 @@ fun DocumentReaderApp(
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_back),
                                 contentDescription = "Kembali"
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    // Cip kod warna privasi dinamik: Hijau Offline / Biru LAN Ollama / Ambar Awan BYOK
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = topBadgeContainer,
-                        modifier = Modifier.padding(end = 16.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = topBadgeIcon),
-                                contentDescription = byokConfig.connectionScope.fullLabel,
-                                tint = topBadgeContent,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = byokConfig.connectionScope.chipLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = topBadgeContent
                             )
                         }
                     }
@@ -755,7 +708,6 @@ fun DocumentReaderApp(
                 HomeScreen(
                     recentDocuments = recentDocuments,
                     ephemeralSession = ephemeralSession,
-                    dontSaveHistory = dontSaveHistory,
                     onScanDocumentClick = launchDocumentScanner,
                     onFallbackCameraClick = { launchFallbackCamera(false) },
                     onPickGalleryClick = { launchGalleryPicker(false) },
@@ -782,7 +734,6 @@ fun DocumentReaderApp(
             composable(Screen.Documents.route) {
                 DocumentsScreen(
                     documents = allDocuments,
-                    dontSaveHistory = dontSaveHistory,
                     onOpenDocument = openSavedDocument,
                     onDeleteDocument = { doc ->
                         liveSessionsById.remove(doc.id)
