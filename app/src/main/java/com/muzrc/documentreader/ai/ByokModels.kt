@@ -39,10 +39,11 @@ enum class SummaryStyle(
     val shortDescription: String,
     val promptInstruction: String
 ) {
+    // Nama enum RINGKAS_5_POIN dikekalkan untuk keserasian AiSummaryBottomSheet & AiVisionExtractBottomSheet
     RINGKAS_5_POIN(
-        label = "Ringkas 5 poin",
-        shortDescription = "Tepat 5 isi paling penting dalam bentuk senarai.",
-        promptInstruction = "Ringkaskan teks berikut kepada maksimum 5 poin utama dalam Bahasa Melayu yang ringkas, tepat, dan mudah difahami. Guna format bullet '- '. Jangan reka maklumat luar daripada teks."
+        label = "Poin Utama",
+        shortDescription = "Poin penting secara automatik mengikut panjang dan kepadatan teks.",
+        promptInstruction = "Ringkaskan teks berikut kepada poin-poin utama dalam Bahasa Melayu yang ringkas, tepat, dan mudah difahami. Pilih bilangan poin yang sesuai secara semula jadi mengikut panjang serta kepadatan dokumen (ringkas untuk teks pendek, lebih lengkap untuk dokumen padat) tanpa had bilangan tetap. Guna format bullet '- '. Jangan reka maklumat luar daripada teks."
     ),
     TERPERINCI(
         label = "Terperinci",

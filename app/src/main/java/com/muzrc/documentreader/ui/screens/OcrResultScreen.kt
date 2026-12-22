@@ -791,7 +791,7 @@ private fun ReaderSummarySubTab(
     val stats = remember(activeText) {
         MalayTextReviewHelper.computeStats(activeText)
     }
-    var offlineSentenceCount by remember { mutableIntStateOf(5) }
+    var offlineSentenceCount by remember { mutableStateOf<Int?>(null) } // null = Auto
     var isGeneratingOffline by remember { mutableStateOf(false) }
 
     val byokCardBg = when (byokConfig.connectionScope) {
@@ -849,7 +849,7 @@ private fun ReaderSummarySubTab(
                         )
                     }
                     Text(
-                        text = "Pilih ayat paling penting terus dalam peranti (stopwords & stemming ringan BM), tanpa internet atau kunci API.",
+                        text = "Pilih ayat paling penting secara automatik mengikut panjang dokumen (stopwords & stemming ringan BM), tanpa internet atau kunci API.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f)
                     )
@@ -859,11 +859,11 @@ private fun ReaderSummarySubTab(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf(3, 5, 7).forEach { count ->
+                        listOf(null, 3, 5, 7).forEach { count ->
                             FilterChip(
                                 selected = offlineSentenceCount == count,
                                 onClick = { if (!isGeneratingOffline) offlineSentenceCount = count },
-                                label = { Text("$count ayat") }
+                                label = { Text(if (count == null) "Auto" else "$count ayat") }
                             )
                         }
                     }
@@ -898,7 +898,14 @@ private fun ReaderSummarySubTab(
                             Spacer(modifier = Modifier.size(8.dp))
                             Text("Menjana Ringkasan Offline...")
                         } else {
-                            Text("Jana Ringkasan Offline ($offlineSentenceCount ayat)")
+                            val selectedCount = offlineSentenceCount
+                            Text(
+                                if (selectedCount == null) {
+                                    "Jana Ringkasan Offline (Auto)"
+                                } else {
+                                    "Jana Ringkasan Offline ($selectedCount ayat)"
+                                }
+                            )
                         }
                     }
                 }

@@ -1,6 +1,7 @@
 package com.muzrc.documentreader.ocr
 
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.ln
 
 /**
@@ -82,11 +83,20 @@ object MalayExtractiveSummarizer {
         val score: Double
     )
 
-    fun summarize(rawText: String, maxSentences: Int = 5): String {
-        val targetCount = maxSentences.coerceIn(1, 10)
+    /**
+     * Hasilkan ringkasan ekstraktif BM.
+     * - Jika [maxSentences] ialah `null` atau `<= 0` (mod Auto), bilangan ayat ditentukan secara
+     *   dinamik mengikut jumlah ayat unik dan ambang skor kepentingan relatif.
+     * - Jika [maxSentences] diberikan (`>= 1`), bilangan ayat dihadkan kepada nilai tersebut (maks. 15).
+     */
+    fun summarize(rawText: String, maxSentences: Int? = null): String {
+        val manualLimit = maxSentences?.takeIf { it > 0 }?.coerceIn(1, 15)
         val sentences = splitIntoSentences(rawText)
         if (sentences.isEmpty()) return ""
-        if (sentences.size <= targetCount) {
+        if (manualLimit != null && sentences.size <= manualLimit) {
+            return sentences.joinToString("\n") { "- $it" }
+        }
+        if (manualLimit == null && sentences.size <= 3) {
             return sentences.joinToString("\n") { "- $it" }
         }
 
@@ -140,24 +150,45 @@ object MalayExtractiveSummarizer {
             )
         }
 
-        val selected = mutableListOf<CandidateSentence>()
-        for (candidate in candidates.sortedByDescending { it.score }) {
-            if (selected.size >= targetCount) break
-            val isDuplicate = selected.any { picked ->
+        val sortedCandidates = candidates.sortedByDescending { it.score }
+        val uniqueCandidates = mutableListOf<CandidateSentence>()
+        for (candidate in sortedCandidates) {
+            val isDuplicate = uniqueCandidates.any { picked ->
                 jaccardOverlap(picked.stems, candidate.stems) > 0.65
             }
             if (!isDuplicate) {
-                selected.add(candidate)
+                uniqueCandidates.add(candidate)
             }
         }
 
-        if (selected.size < targetCount) {
-            for (candidate in candidates.sortedByDescending { it.score }) {
-                if (selected.size >= targetCount) break
-                if (selected.none { it.index == candidate.index }) {
-                    selected.add(candidate)
+        val selected = if (manualLimit == null) {
+            val uniqueCount = uniqueCandidates.size
+            if (uniqueCount <= 3) {
+                uniqueCandidates
+            } else {
+                val minCount = minOf(uniqueCount, maxOf(2, ceil(uniqueCount * 0.25).toInt()))
+                val maxCount = minOf(uniqueCount, maxOf(minCount, minOf(15, ceil(uniqueCount * 0.45).toInt())))
+                val topScore = uniqueCandidates.firstOrNull()?.score ?: 0.0
+                val threshold = topScore * 0.55
+                val strongCount = if (topScore <= 0.0) {
+                    minCount
+                } else {
+                    uniqueCandidates.count { it.score >= threshold }
+                }
+                val autoTarget = strongCount.coerceIn(minCount, maxCount)
+                uniqueCandidates.take(autoTarget)
+            }
+        } else {
+            val picked = uniqueCandidates.take(manualLimit).toMutableList()
+            if (picked.size < manualLimit) {
+                for (candidate in sortedCandidates) {
+                    if (picked.size >= manualLimit) break
+                    if (picked.none { it.index == candidate.index }) {
+                        picked.add(candidate)
+                    }
                 }
             }
+            picked
         }
 
         return selected
