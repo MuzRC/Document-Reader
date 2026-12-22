@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.0.25",
-  "versionCode": 25,
-  "releaseNotes": "- Keselamatan data dan kunci peribadi anda telah dipertingkatkan ke tahap yang lebih kukuh.\n- Kini menyokong model kecerdasan buatan Gemini versi terkini untuk prestasi yang lebih pantas dan pintar.\n- Ciri ringkasan kini berfungsi dengan lebih lancar dalam Bahasa Melayu.",
-  "downloadUrl": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.25/Document-Reader-v1.0.25-arm64-v8a-signed.apk",
+  "latestVersion": "1.0.27",
+  "versionCode": 27,
+  "releaseNotes": "- Fasa 6: Jadikan ringkasan AI & Offline BM mod Auto tanpa had poin tetap",
+  "downloadUrl": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.27/Document-Reader-v1.0.27-arm64-v8a-signed.apk",
   "downloadUrls": {
-    "arm64-v8a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.25/Document-Reader-v1.0.25-arm64-v8a-signed.apk",
-    "armeabi-v7a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.25/Document-Reader-v1.0.25-armeabi-v7a-signed.apk"
+    "arm64-v8a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.27/Document-Reader-v1.0.27-arm64-v8a-signed.apk",
+    "armeabi-v7a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.27/Document-Reader-v1.0.27-armeabi-v7a-signed.apk"
   },
-  "updatedAt": "2026-12-22T12:03:11.291282+00:00"
+  "updatedAt": "2026-12-22T12:27:53.642171+00:00"
 }
