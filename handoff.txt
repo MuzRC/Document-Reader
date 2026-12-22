@@ -1,6 +1,6 @@
 # HANDOFF: Document-Reader (Android OCR, PDF Hibrid & BYOK AI)
 
-## 0. Struktur Fail Repositori (Dikemaskini: Fasa 7 — Kemas Kini Dalam Aplikasi, Background Download & Auto-Install)
+## 0. Struktur Fail Repositori (Dikemaskini: Fasa 7.1 — Baiki Ralat Sintaks `SettingsScreen.kt`)
 ```
 Document-Reader/
 ├── .github/
@@ -51,8 +51,8 @@ Document-Reader/
             │   │   └── PdfModels.kt
             │   ├── update/
             │   │   ├── AppUpdateChecker.kt
-            │   │   ├── AppUpdateDownloader.kt      [BAHARU - Fasa 7]
-            │   │   └── AppUpdateInstaller.kt       [BAHARU - Fasa 7]
+            │   │   ├── AppUpdateDownloader.kt      [Fasa 7]
+            │   │   └── AppUpdateInstaller.kt       [Fasa 7]
             │   └── ui/
             │       ├── DocumentReaderApp.kt
             │       ├── components/
@@ -67,7 +67,7 @@ Document-Reader/
             │       │   ├── OcrResultScreen.kt
             │       │   ├── PdfImportScreen.kt
             │       │   ├── PreviewCropScreen.kt
-            │       │   └── SettingsScreen.kt
+            │       │   └── SettingsScreen.kt       [DIBAIKI - Fasa 7.1]
             │       └── theme/
             │           ├── Color.kt
             │           ├── Theme.kt
@@ -100,15 +100,11 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 - `GEMINI_API_KEY` — EKSKLUSIF untuk menjana release notes Bahasa Melayu semasa CI/CD (header `x-goog-api-key`). **DILARANG** dimasukkan ke dalam kod APK / `BuildConfig`.
 - `KEYSTORE_BASE64`, `KEY_ALIAS`, `STORE_PASSWORD`, `KEY_PASSWORD`.
 
-## 3. Rekod Perubahan Fail (Fasa 7 — In-App Updater)
-- **Ditambah (Baharu):**
-  - `app/src/main/java/com/muzrc/documentreader/update/AppUpdateDownloader.kt` (Foreground Service `dataSync` + `PARTIAL_WAKE_LOCK` + notifikasi kemajuan + sokongan skrin *off* + batal muat turun + redirect HTTPS selamat)
-  - `app/src/main/java/com/muzrc/documentreader/update/AppUpdateInstaller.kt` (semak kesahihan APK melalui `PackageManager`, semak `canRequestPackageInstalls()`, lancar `FileProvider` pada Main Thread secara tidak menyekat untuk elak *install freeze*)
+## 3. Rekod Perubahan Fail (Fasa 7.1 — Baiki Build CI `:app:kspReleaseKotlin`)
+- **Ditambah (Baharu):** Tiada
 - **Diubah:**
-  - `app/src/main/AndroidManifest.xml` (tambah kebenaran `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, `POST_NOTIFICATIONS`, `REQUEST_INSTALL_PACKAGES` & daftar `AppUpdateDownloadService`)
-  - `app/src/main/res/xml/file_paths.xml` (tambah `<cache-path name="apk_updates" path="updates/" />`)
-  - `app/src/main/java/com/muzrc/documentreader/ui/screens/SettingsScreen.kt` (sambung muat turun latar belakang, bar kemajuan masa nyata, butang **Batal**, butang **Pasang Sekarang**, serta *fallback* pelayar)
-  - `handoff.txt` (kemas kini struktur fail, status & semua 10 arahan kekal)
+  - `app/src/main/java/com/muzrc/documentreader/ui/screens/SettingsScreen.kt` (baiki baris baharu tidak di-escape dalam string dialog `UpdateAvailable` kepada `\n` yang menyebabkan ralat `Expecting '"'` semasa `:app:kspReleaseKotlin`)
+  - `handoff.txt` (kemas kini rekod perubahan & status Fasa 7.1)
 - **Dipadam:** Tiada
 
 ## 4. Pelan & Status Projek
@@ -120,7 +116,8 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 - [x] **Fasa 5a — Asas BYOK Selamat (Keystore AES-GCM), Tetapan Penyedia & Ringkasan Teks AI** *(Selesai)*
 - [x] **Fasa 5b — Ekstrak Teks Gambar & PDF Guna AI (*Atas Risiko Sendiri*)** *(Selesai)*
 - [x] **Fasa 6 — Pemantapan, Semak Kemas Kini Manual, 16 KB & Ringkasan Ekstraktif Offline BM** *(Selesai)*
-- [x] **Fasa 7 — Kemas Kini Dalam Aplikasi (Background Download Skrin Off & Auto-Install Anti-Freeze)** *(Selesai — menunggu ujian build CI & peranti)*
+- [x] **Fasa 7 — Kemas Kini Dalam Aplikasi (Background Download Skrin Off & Auto-Install Anti-Freeze)** *(Selesai)*
+- [x] **Fasa 7.1 — Baiki Ralat Kompilasi `SettingsScreen.kt` (`:app:kspReleaseKotlin`)** *(Selesai — menunggu build CI)*
 - [ ] **Fasa Seterusnya — Ujian & Penambahbaikan (Jika Ada):** Uji muat turun skrin *off* & *auto-install* pada APK `arm64-v8a` / `armeabi-v7a` selepas build GitHub Actions lulus.
 
 ## 5. Arahan Kekal Untuk Agen / Pembangun Seterusnya (DILARANG DIPADAM)
