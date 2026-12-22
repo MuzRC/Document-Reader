@@ -1,7 +1,12 @@
 package com.muzrc.documentreader.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +37,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +47,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +63,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.muzrc.documentreader.BuildConfig
 import com.muzrc.documentreader.R
 import com.muzrc.documentreader.ai.AiProviderType
@@ -67,8 +75,12 @@ import com.muzrc.documentreader.ocr.ImageCacheManager
 import com.muzrc.documentreader.ocr.LayoutOrderMode
 import com.muzrc.documentreader.ui.theme.ThemeMode
 import com.muzrc.documentreader.update.AppUpdateChecker
+import com.muzrc.documentreader.update.AppUpdateDownloader
+import com.muzrc.documentreader.update.AppUpdateInstaller
 import com.muzrc.documentreader.update.UpdateCheckResult
+import com.muzrc.documentreader.update.UpdateDownloadState
 import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,12 +110,41 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var showClearHistoryDialog by remember { mutableStateOf(false) }
 
-    // Keadaan semakan kemas kini manual (Fasa 6)
+    // Keadaan semakan & muat turun kemas kini manual dalam aplikasi (Fasa 6 & 7)
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var showTechDetails by remember { mutableStateOf(false) }
+    var pendingDownload by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val downloadState by AppUpdateDownloader.state.collectAsState()
     val preferredAbi = remember { AppUpdateChecker.currentDevicePreferredAbi() }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        val pending = pendingDownload
+        pendingDownload = null
+        if (pending != null) {
+            AppUpdateDownloader.startDownload(context, pending.first, pending.second)
+        }
+    }
+
+    val startInAppDownload: (String, String) -> Unit = { url, fileName ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                AppUpdateDownloader.startDownload(context, url, fileName)
+            } else {
+                pendingDownload = url to fileName
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            AppUpdateDownloader.startDownload(context, url, fileName)
+        }
+    }
 
     val openHttpsInBrowser: (String) -> Unit = { url ->
         val safeUrl = AppUpdateChecker.sanitizeHttpsUrl(url) ?: AppUpdateChecker.RELEASES_PAGE_URL
@@ -126,7 +167,6 @@ fun SettingsScreen(
     var isTestingConnection by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<ByokTestResult?>(null) }
 
-    // Lipat konfigurasi AI bila sudah sedia supaya skrin kekal lapang; buka automatik bila belum lengkap
     var isAiConfigExpanded by remember {
         mutableStateOf(byokConfig.isEnabled && !byokConfig.isReadyForRequests)
     }
@@ -157,7 +197,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Kad Penampilan & Bacaan (Tema + Susunan Teks Lalai)
+        // 1. Kad Penampilan & Bacaan
         item {
             SettingsCard(
                 title = "Penampilan & Bacaan",
@@ -184,7 +224,7 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Kad AI & BYOK (Boleh buka-tutup)
+        // 2. Kad AI & BYOK
         item {
             val accent = when (draftConfig.connectionScope) {
                 ByokConnectionScope.LAN_OLLAMA -> MaterialTheme.colorScheme.secondary
@@ -213,7 +253,6 @@ fun SettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Kepala kad sebaris dengan suis opt-in
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -276,7 +315,6 @@ fun SettingsScreen(
                     if (draftEnabled) {
                         HorizontalDivider()
 
-                        // Baris ringkasan + butang Ubah / Tutup
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -441,7 +479,6 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
 
-                            // Tetapan lanjutan (Base URL & Nama Model) terlipat secara lalai
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -609,7 +646,7 @@ fun SettingsScreen(
             }
         }
 
-        // 3. Kad Privasi & Storan (padat sebaris)
+        // 3. Kad Privasi & Storan
         item {
             SettingsCard(
                 title = "Privasi & Storan",
@@ -653,7 +690,7 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Kad Info & Kemas Kini (butiran teknikal terlipat)
+        // 4. Kad Info & Kemas Kini
         item {
             SettingsCard(
                 title = "Info & Kemas Kini",
@@ -683,7 +720,7 @@ fun SettingsScreen(
                             showUpdateDialog = true
                         }
                     },
-                    enabled = !isCheckingUpdate,
+                    enabled = !isCheckingUpdate && downloadState !is UpdateDownloadState.Downloading,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (isCheckingUpdate) {
@@ -703,6 +740,102 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.size(8.dp))
                         Text("Semak Kemas Kini")
                     }
+                }
+
+                // Status muat turun dalam aplikasi (berjalan terus walau skrin off)
+                when (val ds = downloadState) {
+                    is UpdateDownloadState.Downloading -> {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (ds.totalBytes > 0L) {
+                                            "Memuat turun: ${ds.progressPercent}%"
+                                        } else {
+                                            "Memuat turun APK..."
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    TextButton(
+                                        onClick = { AppUpdateDownloader.cancelDownload(context) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Text("Batal")
+                                    }
+                                }
+                                if (ds.totalBytes > 0L) {
+                                    LinearProgressIndicator(
+                                        progress = { ds.progressPercent / 100f },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Text(
+                                        text = "${ImageCacheManager.formatBytes(ds.bytesDownloaded)} / ${ImageCacheManager.formatBytes(ds.totalBytes)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                } else {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    Text(
+                                        text = ImageCacheManager.formatBytes(ds.bytesDownloaded),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    is UpdateDownloadState.ReadyToInstall -> {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Sedia dipasang: ${ds.fileName}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Button(
+                                    onClick = {
+                                        val err = AppUpdateInstaller.installApk(context, File(ds.apkPath))
+                                        if (err != null) onInfoClick(err)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Pasang Sekarang")
+                                }
+                            }
+                        }
+                    }
+                    is UpdateDownloadState.Error -> {
+                        Text(
+                            text = ds.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    UpdateDownloadState.Idle -> Unit
                 }
 
                 when (val last = updateResult) {
@@ -761,7 +894,7 @@ fun SettingsScreen(
                     TechDetailRow("Halaman 16 KB", "jniLibs.useLegacyPackaging = false")
                     TechDetailRow("Internet", "Opt-In (butang AI atau Semak Kemas Kini sahaja)")
                     TechDetailRow("Sandaran", "Auto Backup mati; secure_byok_prefs.xml dikecualikan")
-                    TechDetailRow("Sumber Kemas Kini", "Manual melalui version.json di GitHub")
+                    TechDetailRow("Kemas Kini", "Muat turun latar belakang (Foreground Service) + auto-install")
                 }
             }
         }
@@ -772,7 +905,7 @@ fun SettingsScreen(
         when (dialogResult) {
             is UpdateCheckResult.UpdateAvailable -> {
                 val release = dialogResult.release
-                val targetUrl = release.recommendedDownloadUrl ?: release.releasePageUrl
+                val directApkUrl = release.recommendedDownloadUrl
                 AlertDialog(
                     onDismissRequest = { showUpdateDialog = false },
                     title = { Text("Kemas Kini Tersedia (v${release.latestVersionName})") },
@@ -784,7 +917,8 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Versi semasa: v${dialogResult.currentVersionName} (Build ${dialogResult.currentVersionCode})\nSumber: ${release.sourceLabel}",
+                                text = "Versi semasa: v${dialogResult.currentVersionName} (Build ${dialogResult.currentVersionCode})
+Sumber: ${release.sourceLabel}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -793,6 +927,13 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                            if (directApkUrl != null) {
+                                Text(
+                                    text = "Muat turun berjalan di latar belakang walaupun skrin ditutup dan pemasang akan dibuka automatik selepas siap.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             if (release.releaseNotes.isNotBlank()) {
                                 HorizontalDivider()
                                 Text(
@@ -807,15 +948,31 @@ fun SettingsScreen(
                         Button(
                             onClick = {
                                 showUpdateDialog = false
-                                openHttpsInBrowser(targetUrl)
+                                if (directApkUrl != null) {
+                                    startInAppDownload(directApkUrl, release.recommendedApkName)
+                                } else {
+                                    openHttpsInBrowser(release.releasePageUrl)
+                                }
                             }
                         ) {
-                            Text(if (release.recommendedDownloadUrl != null) "Muat Turun APK" else "Buka Release")
+                            Text(if (directApkUrl != null) "Muat Turun & Pasang" else "Buka Release")
                         }
                     },
                     dismissButton = {
-                        TextButton(onClick = { showUpdateDialog = false }) {
-                            Text("Nanti")
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (directApkUrl != null) {
+                                TextButton(
+                                    onClick = {
+                                        showUpdateDialog = false
+                                        openHttpsInBrowser(release.releasePageUrl)
+                                    }
+                                ) {
+                                    Text("Pelayar")
+                                }
+                            }
+                            TextButton(onClick = { showUpdateDialog = false }) {
+                                Text("Nanti")
+                            }
                         }
                     }
                 )

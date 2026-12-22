@@ -1,6 +1,6 @@
 # HANDOFF: Document-Reader (Android OCR, PDF Hibrid & BYOK AI)
 
-## 0. Struktur Fail Repositori (Dikemaskini: Fasa 6 — Semakan 16 KB Wajib & zipalign -P 16)
+## 0. Struktur Fail Repositori (Dikemaskini: Fasa 7 — Kemas Kini Dalam Aplikasi, Background Download & Auto-Install)
 ```
 Document-Reader/
 ├── .github/
@@ -50,7 +50,9 @@ Document-Reader/
             │   │   ├── HybridPdfProcessor.kt
             │   │   └── PdfModels.kt
             │   ├── update/
-            │   │   └── AppUpdateChecker.kt
+            │   │   ├── AppUpdateChecker.kt
+            │   │   ├── AppUpdateDownloader.kt      [BAHARU - Fasa 7]
+            │   │   └── AppUpdateInstaller.kt       [BAHARU - Fasa 7]
             │   └── ui/
             │       ├── DocumentReaderApp.kt
             │       ├── components/
@@ -71,44 +73,9 @@ Document-Reader/
             │           ├── Theme.kt
             │           └── Type.kt
             └── res/
-                ├── drawable/
-                │   ├── ic_ai.xml
-                │   ├── ic_back.xml
-                │   ├── ic_camera.xml
-                │   ├── ic_check.xml
-                │   ├── ic_close.xml
-                │   ├── ic_copy.xml
-                │   ├── ic_crop.xml
-                │   ├── ic_delete.xml
-                │   ├── ic_document.xml
-                │   ├── ic_edit.xml
-                │   ├── ic_export.xml
-                │   ├── ic_fix.xml
-                │   ├── ic_folder.xml
-                │   ├── ic_image.xml
-                │   ├── ic_info.xml
-                │   ├── ic_launcher_bg.xml
-                │   ├── ic_launcher_fg.xml
-                │   ├── ic_ocr.xml
-                │   ├── ic_offline.xml
-                │   ├── ic_pdf.xml
-                │   ├── ic_privacy.xml
-                │   ├── ic_rotate.xml
-                │   ├── ic_scan.xml
-                │   ├── ic_search.xml
-                │   ├── ic_share.xml
-                │   ├── ic_theme.xml
-                │   ├── ic_update.xml
-                │   ├── ic_visibility.xml
-                │   ├── ic_visibility_off.xml
-                │   ├── ic_zoom_in.xml
-                │   └── ic_zoom_out.xml
-                ├── mipmap-anydpi-v26/
-                │   ├── ic_launcher.xml
-                │   └── ic_launcher_round.xml
-                ├── mipmap-mdpi/ ... mipmap-xxxhdpi/
-                │   ├── ic_launcher.png
-                │   └── ic_launcher_round.png
+                ├── drawable/ ... (kekal seperti Fasa 6)
+                ├── mipmap-anydpi-v26/ ...
+                ├── mipmap-mdpi/ ... mipmap-xxxhdpi/ ...
                 ├── values/
                 │   ├── strings.xml
                 │   └── themes.xml
@@ -127,53 +94,24 @@ Document-Reader/
 - **Package / Application ID:** `com.muzrc.documentreader`
 - **Stack UI:** Kotlin + Jetpack Compose + Material 3 (`minSdk = 23`, `compileSdk = 35`, `targetSdk = 35`)
 - **Sasaran Platform:** Android (Split ABI: `arm64-v8a` & `armeabi-v7a`, tanpa universal APK)
-- **Hala Tuju Produk:** Teras imbasan OCR, pembaca PDF hibrid, dan ringkasan ekstraktif BM berjalan *on-device* (*offline*), ditambah pilihan **BYOK (*Bring Your Own Key*)** secara *opt-in* untuk ringkasan teks AI (Fasa 5a) dan ekstrak teks gambar/PDF AI *atas risiko sendiri* (Fasa 5b).
 
 ## 2. Konfigurasi CI/CD & GitHub Secrets
 Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5 Repository Secrets:
-- `GEMINI_API_KEY` — EKSKLUSIF untuk menjana release notes Bahasa Melayu semasa CI/CD (Gemini 3.5 Flash Lite melalui header `x-goog-api-key` dengan fallback log asal — **disahkan berjaya pada endpoint `v1beta`**). **DILARANG** dimasukkan ke dalam kod APK / `BuildConfig`.
-- `KEYSTORE_BASE64` — Fail keystore release dalam format base64
-- `KEY_ALIAS`
-- `STORE_PASSWORD`
-- `KEY_PASSWORD`
+- `GEMINI_API_KEY` — EKSKLUSIF untuk menjana release notes Bahasa Melayu semasa CI/CD (header `x-goog-api-key`). **DILARANG** dimasukkan ke dalam kod APK / `BuildConfig`.
+- `KEYSTORE_BASE64`, `KEY_ALIAS`, `STORE_PASSWORD`, `KEY_PASSWORD`.
 
-**Nota Build:**
-- **Java JDK:** 21 (Zulu) | Bytecode Android target: Java 17
-- **Gradle:** 8.9 (`gradle/actions/setup-gradle@v4`, AGP `8.7.3`, Kotlin `2.0.21`, KSP `2.0.21-1.0.28`, Compose BOM `2024.10.01`)
-- **Node.js:** `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true`
-- **Penamaan APK Akhir:**
-  - `Document-Reader-v{VERSION}-arm64-v8a-signed.apk`
-  - `Document-Reader-v{VERSION}-armeabi-v7a-signed.apk`
-- **Auto-Versioning:** Berdasarkan `TOTAL_COMMITS`, rollover automatik pada `>=100` (`1.0.99` -> `1.1.0`).
-- **Auto-Update Metadata:** Fail `version.json` dikemaskini automatik oleh bot Actions dengan `[skip ci]`.
+## 3. Rekod Perubahan Fail (Fasa 7 — In-App Updater)
+- **Ditambah (Baharu):**
+  - `app/src/main/java/com/muzrc/documentreader/update/AppUpdateDownloader.kt` (Foreground Service `dataSync` + `PARTIAL_WAKE_LOCK` + notifikasi kemajuan + sokongan skrin *off* + batal muat turun + redirect HTTPS selamat)
+  - `app/src/main/java/com/muzrc/documentreader/update/AppUpdateInstaller.kt` (semak kesahihan APK melalui `PackageManager`, semak `canRequestPackageInstalls()`, lancar `FileProvider` pada Main Thread secara tidak menyekat untuk elak *install freeze*)
+- **Diubah:**
+  - `app/src/main/AndroidManifest.xml` (tambah kebenaran `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, `POST_NOTIFICATIONS`, `REQUEST_INSTALL_PACKAGES` & daftar `AppUpdateDownloadService`)
+  - `app/src/main/res/xml/file_paths.xml` (tambah `<cache-path name="apk_updates" path="updates/" />`)
+  - `app/src/main/java/com/muzrc/documentreader/ui/screens/SettingsScreen.kt` (sambung muat turun latar belakang, bar kemajuan masa nyata, butang **Batal**, butang **Pasang Sekarang**, serta *fallback* pelayar)
+  - `handoff.txt` (kemas kini struktur fail, status & semua 10 arahan kekal)
+- **Dipadam:** Tiada
 
-## 3. Seni Bina & Keputusan Muktamad
-1. **OCR Teras (Offline — Fasa 1 & 2):**
-   - **Google ML Kit Text Recognition v2 bundled** (`com.google.mlkit:text-recognition:16.0.1`, skrip Latin, tambahan ~4 MB/ABI), disusun di sebalik antara muka `OcrEngine`.
-   - **ML Kit Document Scanner API** dengan *fallback* automatik ke kamera biasa (`FileProvider`) + galeri (`PickMultipleVisualMedia`) + pratonton putar & *crop* asas.
-   - Susunan `Bounding Box` pintar (`BoundingBoxLayoutSorter`) dengan *toggle* **`Kolum / Artikel`** vs **`Jadual / Resit`**.
-   - Tanda perkataan keyakinan rendah (`< 0.70`) berwarna ambar lembut + *bottom sheet* potongan gambar asal (`LowConfidenceBottomSheet`) + semakan format BM (`MalayTextReviewHelper`).
-2. **Pembaca PDF Hibrid (Offline — Fasa 3):**
-   - **`PDFBox-Android`** untuk pengesan jenis PDF & ekstrak teks asli PDF digital (termasuk buka kunci PDF berkatalaluan secara tempatan).
-   - Fallback automatik ke **`PdfRenderer` -> ML Kit v2 bundled** bagi halaman imbasan, dengan pilihan julat halaman, bar kemajuan, dan butang **Batal**.
-3. **Storan Sejarah & Privasi (Fasa 4):**
-   - Pangkalan data tempatan **Room** (`2.6.1`), carian kata kunci, cip tapis (`Semua`, `Imbasan`, `Galeri`, `PDF`), suis *Jangan Simpan Sejarah*, suis *Auto-Padam Gambar Sementara*, dan pembersih cache/sejarah.
-4. **BYOK AI Opt-In & Sekuriti Kunci API (Fasa 5a, 5b & Pemantapan Fasa 6):**
-   - **Pengasingan Kunci Mengikut Penyedia:** Kunci API Google Gemini (`byok_api_key_gemini_aes_gcm`) dan serasi OpenAI/Ollama (`byok_api_key_openai_aes_gcm`) diasingkan dalam Android Keystore AES-256-GCM (`secure_byok_prefs.xml`) dengan migrasi selamat sekali sahaja daripada slot lama.
-   - **Perlindungan Rangkaian Berlapis:** `network_security_config.xml` memaksa HTTPS (`cleartextTrafficPermitted="false"`) untuk domain awan/GitHub; `ByokUrlValidator` mengesahkan alamat IPv4 4-oktet RFC1918 secara ketat untuk LAN, melarang `http://` bagi Gemini, melarang query/userinfo pada URL; `ByokAiClient` mematikan HTTP redirect (`instanceFollowRedirects = false`), menyembunyikan kunci dalam `ByokConfig.toString()` serta ralat, dan memutuskan soket serta-merta apabila dibatalkan.
-   - **Preset Model Terkini (Google AI Studio):** Lalai **`gemini-3.5-flash-lite`**, diikuti `gemini-3.1-flash-lite`, `gemini-4-hydrogen`, `gemini-3.8-flash`, dan `gemma-4-31b-it` (dengan *chunking* adaptif 3,600 aksara untuk had 16K TPM).
-   - **Keserasian Model Thinking & Daya Tahan:** Menapis bahagian `"thought": true`, membuang parameter `temperature` lapuk untuk Gemini 3.5+/4.x, semakan `finishReason`, *chunking* mengikut sempadan baris/ayat, *retry* lembut bagi HTTP 429, serta pemeliharaan halaman berjaya dalam `AiVisionExtractor`.
-   - **Gaya Ringkasan Tanpa Had Poin Tetap (`ByokModels.kt`):** Label `RINGKAS_5_POIN` (nama enum dikekalkan bagi keserasian) dikemas kini kepada **`Poin Utama`** supaya AI memilih bilangan poin secara semula jadi mengikut panjang dan kepadatan teks.
-5. **Pemantapan, Kemas Kini Manual & Ringkasan Ekstraktif Offline (Fasa 6):**
-   - **Semak Kemas Kini Manual (`update/AppUpdateChecker.kt`):** Menyemak `https://raw.githubusercontent.com/MuzRC/Document-Reader/main/version.json` secara manual sahaja, dengan *fallback* ke GitHub Releases API, perbandingan versi semantik + `versionCode`, pengesanan ABI peranti, dan membuka pautan `https://` melalui pelayar.
-   - **Keserasian Halaman Memori 16 KB:** `packaging.jniLibs.useLegacyPackaging = false` dalam `app/build.gradle.kts` + skrip `scripts/check_16kb_alignment.py` (wajib lulus sebagai Langkah 8 dalam `build.yml` sebelum release diterbitkan; *fallback* `zipalign` Langkah 7 guna `-P 16 -f -v 4`).
-   - **Ringkasan Ekstraktif Offline BM (`ocr/MalayExtractiveSummarizer.kt`):** *Stopwords* + *stemming* ringan BM dengan kata dasar terpelihara (`penting`, `amaran`, `segera`, `keputusan`), pengesanan baris resit yang lebih tepat, dijalankan di `Dispatchers.Default`, disambung ke sub-tab `Ringkasan` dengan mod **`Auto`** sebagai lalai (pilihan manual `3 / 5 / 7 ayat` masih tersedia).
-6. **Antaramuka & Kod Warna Privasi:**
-   - Bahasa Melayu ringkas dan jelas. Tema: `Sistem / Terang / Gelap / Kertas Suam`.
-   - **Kod warna dinamik:** Hijau/Teal (Offline Tempatan), Biru (LAN Ollama), Ambar/Oren (Awan BYOK & tanda `< 0.70`).
-   - **3 Tab Bawah:** `Utama`, `Dokumen`, `Tetapan`.
-
-## 4. Pelan 8 Fasa & Status Projek
+## 4. Pelan & Status Projek
 - [x] **Fasa 0 — Tapak Projek, Baiki `build.yml` & Kemas Kini `handoff.txt`** *(Selesai)*
 - [x] **Fasa 1 — Teras OCR Offline & Imbasan Dokumen** *(Selesai)*
 - [x] **Fasa 2 — Skrin Pembaca & Penyunting + Semakan BM** *(Selesai)*
@@ -182,17 +120,17 @@ Fail workflow terletak di `.github/workflows/build.yml` dan disepadukan dengan 5
 - [x] **Fasa 5a — Asas BYOK Selamat (Keystore AES-GCM), Tetapan Penyedia & Ringkasan Teks AI** *(Selesai)*
 - [x] **Fasa 5b — Ekstrak Teks Gambar & PDF Guna AI (*Atas Risiko Sendiri*)** *(Selesai)*
 - [x] **Fasa 6 — Pemantapan, Semak Kemas Kini Manual, 16 KB & Ringkasan Ekstraktif Offline BM** *(Selesai)*
-  - Fix startup `NullPointerException` pada `Screen.bottomTabs` (`Document-Reader-Fasa6-Fix-ScreenNpe.zip`).
-  - Pemantapan sekuriti Kunci API BYOK (pengasingan kunci mengikut penyedia, validasi IPv4 LAN ketat, kunci HTTPS domain awan, sekatan redirect, penapisan `thought`, preset `gemini-3.5-flash-lite` / `3.1-flash-lite` / `4-hydrogen` / `3.8-flash` / `gemma-4-31b-it`, *chunking* pintar & pembaikan `MalayExtractiveSummarizer`) dibungkus dalam `Document-Reader-Fasa6-Fix-ByokSecurity-Summarizer.zip`.
-  - Ringkasan Auto tanpa had poin/ayat tetap (`SummaryStyle.RINGKAS_5_POIN` -> label **`Poin Utama`**, `MalayExtractiveSummarizer.summarize(maxSentences = null)` mod `Auto` lalai di `OcrResultScreen.kt`) dibungkus dalam `Document-Reader-Fasa6-Fix-AutoSummaryLength.zip`.
-  - Kemasan UI lebih lapang (`HomeScreen.kt`: grid 2x2 tanpa kad status bercanggah; `DocumentsScreen.kt`: 4 pil tapis 1 baris penuh & metadata ringkas; `SettingsScreen.kt`: 4 kad kemas dengan `FlowRow`, akordion AI/URL lanjutan & `Butiran Teknikal` terlipat) dibungkus dalam `Document-Reader-Fasa6-Fix-UiKemaskini.zip`.
-  - Kemas kini AGP `8.7.2` -> `8.7.3` (`build.gradle.kts` root) bagi membaiki amaran *lint* Issue #374488858 serta penukaran cip kepada menu *dropdown* (`SettingsScreen.kt`: Tema, Susunan teks, Penyedia & Model AI; `OcrResultScreen.kt`: menu `Paparan` & `Panjang ringkasan`; `AiSummaryBottomSheet.kt`: `Gaya Ringkasan`) dibungkus dalam `Document-Reader-Fasa6-Fix-Agp873-DropdownUi.zip`.
-  - Kemas kini `.github/workflows/build.yml` (tukar `GEMINI_API_KEY` kepada header `x-goog-api-key` dengan tapisan ralat + tambah Langkah 8 `scripts/check_16kb_alignment.py` bagi kedua-dua APK secara `continue-on-error: true`) dibungkus dalam `Document-Reader-Fasa6-Update-BuildYml.zip`.
-  - Disahkan pada `v1.0.33` (Build 33): *header* `x-goog-api-key` berjaya jana *release notes* Gemini 3.5 Flash Lite dan kesemua 2 fail `.so` `arm64-v8a` lulus 16 KB (`Isu 64-bit: 0`). Buang `continue-on-error: true` pada Langkah 8 (ubah ke `::error::` sebagai syarat wajib) & kemas kini *fallback* `zipalign` kepada `-P 16 -f -v 4` dalam `Document-Reader-Fasa6-Strict16kb-BuildYml.zip`.
+- [x] **Fasa 7 — Kemas Kini Dalam Aplikasi (Background Download Skrin Off & Auto-Install Anti-Freeze)** *(Selesai — menunggu ujian build CI & peranti)*
+- [ ] **Fasa Seterusnya — Ujian & Penambahbaikan (Jika Ada):** Uji muat turun skrin *off* & *auto-install* pada APK `arm64-v8a` / `armeabi-v7a` selepas build GitHub Actions lulus.
 
-## 5. Arahan Kekal Untuk Agen / Pembangun Seterusnya
-1. **Format Penyerahan:** Sentiasa bungkus fail yang berubah/baharu dengan laluan penuh dalam satu fail `.zip`; jangan paparkan blok kod penuh atau kandungan fail teks dalam sembang. Kemas kini `handoff.txt` pada setiap fasa.
-2. **Jangan Jana Kod Tanpa Arahan:** Hanya jana kod atau `.zip` apabila diarahkan secara jelas oleh pengguna.
-3. **Janaan Berfasa:** Jangan ulang fail fasa terdahulu yang tidak berubah; kekalkan struktur direktori kecuali ada fail baharu/dipadam.
-4. **Arahan Termux:** Sertakan arahan gabungan `git pull --rebase origin main` + `unzip` + `git add` + `git commit` + `git push origin main` (arahan `git clone` hanya untuk Fasa 0). Jika ada fail sedia ada yang diperlukan belum dilampirkan, minta pengguna salin ke folder `/sdcard/Download`.
-5. **Integriti CI/CD:** Jangan ubah `build.yml` atau padam `handoff.txt` tanpa arahan. Guna `[skip ci]` pada mesej commit jika hanya ubah dokumentasi. Pastikan `splits.abi` (`arm64-v8a`, `armeabi-v7a`) tidak bercanggah dengan `ndk.abiFilters` dan `-PversionCode` / `-PversionName` terus disokong.
+## 5. Arahan Kekal Untuk Agen / Pembangun Seterusnya (DILARANG DIPADAM)
+1. Jana kod penuh untuk fail yang perlu diperbaiki dan simpan ke dalam folder zip sekali dengan laluan fail.
+2. Hanya bagi link download zip dalam chat dan jangan tunjuk kod. Fail handoff teks juga perlu dikemaskini setiap kali fail zip dijana.
+3. Jangan jana kod tanpa arahan.
+4. Bagi arahan termux git pull, rebase dan git push supaya tiada error masa push fail melalui termux.
+5. Sentiasa semak fail yang diperlukan dan minta pengguna bagi fail jika tiada dengan memberikan arahan termux salin fail ke folder download telefon. Gunakan folder berasingan di dalam folder download contohnya /semakan1/.
+6. Jika kerja jana fail terlalu panjang sentiasa guna cara jana berfasa dan maklumkan kepada pengguna, semasa kerja berfasa jangan jana fail dari fasa sebelumnya kecuali jika ada fail perlu diubah.
+7. Sentiasa rekod senarai kerja yang sudah dilaksanakan, yang sedang dilaksanakan dan yang dalam perancangan untuk dilaksanakan.
+8. Semak jika app ada butang update manual dalam app yang download update terus menerus walau skrin off dan auto install update selepas download dan elakkan install freeze.
+9. Rekod struktur file yang dijana, diubah, dipadam atau ditambah.
+10. Dalam chat tulis apa yang perlu saja, contohnya ringkasan perubahan, file zip jika ada, arahan termux lengkap kecuali clone.
