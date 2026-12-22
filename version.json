@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.0.39",
-  "versionCode": 39,
-  "releaseNotes": "- Anda kini boleh memuat turun kemas kini aplikasi di latar belakang walaupun skrin telefon ditutup.\n- Proses pemasangan kemas kini kini berjalan secara automatik setelah selesai dimuat turun.\n- Membaiki ralat pada paparan mesej dialog kemas kini.",
-  "downloadUrl": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.39/Document-Reader-v1.0.39-arm64-v8a-signed.apk",
+  "latestVersion": "1.0.41",
+  "versionCode": 41,
+  "releaseNotes": "- Paparan skrin semua tab telah dikemas kini untuk pengalaman penggunaan yang lebih selesa.\n- Menu pilihan kategori kini lebih mudah dilihat dan digunakan.\n- Maklumat teknikal yang kurang penting telah dibuang bagi menjadikan paparan lebih kemas dan mudah difahami.",
+  "downloadUrl": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.41/Document-Reader-v1.0.41-arm64-v8a-signed.apk",
   "downloadUrls": {
-    "arm64-v8a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.39/Document-Reader-v1.0.39-arm64-v8a-signed.apk",
-    "armeabi-v7a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.39/Document-Reader-v1.0.39-armeabi-v7a-signed.apk"
+    "arm64-v8a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.41/Document-Reader-v1.0.41-arm64-v8a-signed.apk",
+    "armeabi-v7a": "https://github.com/MuzRC/Document-Reader/releases/download/v1.0.41/Document-Reader-v1.0.41-armeabi-v7a-signed.apk"
   },
-  "updatedAt": "2026-12-22T23:06:55.107220+00:00"
+  "updatedAt": "2026-12-22T23:20:29.530798+00:00"
 }
